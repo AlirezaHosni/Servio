@@ -1,0 +1,29 @@
+<?php
+
+namespace App\Services\Ssh;
+
+/**
+ * The contract for "a connection to one server".
+ *
+ * Code that needs SSH depends on THIS interface, never on phpseclib directly.
+ * - In the app, the container gives a PhpseclibConnection (real network).
+ * - In tests, we give a fake that returns canned results (no server needed).
+ */
+interface SshConnection
+{
+    /**
+     * Do the SSH handshake and return the server's host key.
+     * Happens BEFORE login, so we can refuse an impostor before trusting it.
+     *
+     * @throws SshException when the server can't be reached
+     */
+    public function hostKey(): HostKey;
+
+    /** @throws SshException when the server rejects our key */
+    public function login(): void;
+
+    /** @throws SshException on timeout / lost connection */
+    public function run(string $command, int $timeout = 60): CommandResult;
+
+    public function disconnect(): void;
+}

@@ -1,0 +1,101 @@
+<?php
+
+namespace App\Services\Ssh;
+
+use phpseclib4\Crypt\PublicKeyLoader;
+use phpseclib4\Exception\ServiceUnavailableException;
+use phpseclib4\Net\SSH2;
+use Throwable;
+
+/**
+ * The real SSH connection, built on phpseclib (pure PHP: works on Windows/WAMP
+ * without the ext-ssh2 extension). This is the ONLY class that knows phpseclib exists.
+ */
+final class PhpseclibConnection implements SshConnection
+{
+    private SSH2 $ssh;
+
+    public function __construct(
+        private readonly string $host,
+        private readonly int $port,
+        private readonly string $username,
+        // #[\SensitiveParameter]: if an exception happens, PHP hides these values
+        // in stack traces, so keys never end up in log files.
+        #[\SensitiveParameter] private readonly string $privateKey,
+        private readonly int $connectTimeout = 10,
+    ) {
+        // Nothing happens on the network yet: phpseclib connects lazily.
+        $this->ssh = new SSH2($host, $port, $connectTimeout);
+    }
+
+    public function hostKey(): HostKey
+    {
+        // Workaround for a phpseclib bug: while waiting for the server's "SSH-2.0-..." banner it
+        // treats a stream_select() timeout (returns 0) as data being ready, then blocks in
+        // stream_get_line() for PHP's default_socket_timeout (60s!). The socket copies this
+        // setting when it's CREATED, so lowering it around the connect bounds the wait
+        // to ~2x connectTimeout. Seen in practice: a VPN/proxy that accepts every TCP connection.
+        $previous = ini_set('default_socket_timeout', (string) $this->connectTimeout);
+
+        try {
+            // Opens the TCP socket + does the key exchange. No credentials are sent yet.
+            $line = $this->ssh->getServerPublicHostKey();
+        } catch (ServiceUnavailableException $e) {
+            // Port closed / host down / DNS failure: phpseclib's message has the OS error text.
+            throw new SshException($e->getMessage().'.', previous: $e);
+        } catch (Throwable $e) {
+            throw new SshException(
+                "No SSH server answered on {$this->host}:{$this->port}. Check the IP and port, ".
+                'and that a firewall allows SSH from this machine.',
+                previous: $e,
+            );
+        } finally {
+            ini_set('default_socket_timeout', $previous);
+        }
+
+        if ($line === null) {
+            throw new SshException('The server failed to prove it owns its host key (invalid signature).');
+        }
+
+        return HostKey::fromOpenSsh($line);
+    }
+
+    public function login(): void
+    {
+        try {
+            $key = PublicKeyLoader::loadPrivateKey($this->privateKey); // stored without passphrase: fast
+            $ok = $this->ssh->login($this->username, $key);
+        } catch (Throwable $e) {
+            throw new SshException("Login failed: {$e->getMessage()}", previous: $e);
+        }
+
+        if (! $ok) {
+            throw new SshException(
+                "The server rejected the key for user \"{$this->username}\". ".
+                "Is this key's public key in ~{$this->username}/.ssh/authorized_keys on the server?"
+            );
+        }
+    }
+
+    public function run(string $command, int $timeout = 60): CommandResult
+    {
+        $this->ssh->setTimeout($timeout);
+
+        try {
+            $output = $this->ssh->exec($command);
+        } catch (Throwable $e) {
+            throw new SshException("Command failed: {$e->getMessage()}", previous: $e);
+        }
+
+        if ($this->ssh->isTimeout()) {
+            throw new SshException("Command timed out after {$timeout}s.");
+        }
+
+        return new CommandResult((string) $output, $this->ssh->getExitStatus() ?? -1);
+    }
+
+    public function disconnect(): void
+    {
+        $this->ssh->disconnect();
+    }
+}
