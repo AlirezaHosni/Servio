@@ -40,7 +40,11 @@ return [
             'connection' => env('DB_QUEUE_CONNECTION'),
             'table' => env('DB_QUEUE_TABLE', 'jobs'),
             'queue' => env('DB_QUEUE', 'default'),
-            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 90),
+            // MUST be longer than the longest job #[Timeout] (TestServerConnection: 120s).
+            // If a job runs longer than this, the queue assumes its worker died and gives
+            // the SAME job to another worker while the first is still running.
+            // Servio: raise this again when long-running deploy jobs arrive.
+            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 180),
             'after_commit' => false,
         ],
 

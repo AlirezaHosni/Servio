@@ -4,6 +4,7 @@ namespace Tests\Fakes;
 
 use App\Services\Ssh\CommandResult;
 use App\Services\Ssh\HostKey;
+use App\Services\Ssh\ServerUnreachableException;
 use App\Services\Ssh\SshConnection;
 use App\Services\Ssh\SshException;
 
@@ -31,7 +32,7 @@ class FakeSshConnection implements SshConnection
     public function hostKey(): HostKey
     {
         if (! $this->reachable) {
-            throw new SshException('Cannot connect to 203.0.113.10. Error 10061. Connection refused.');
+            throw new ServerUnreachableException('Cannot connect to 203.0.113.10:22. Error 10060. A connection attempt failed.');
         }
 
         return $this->hostKey;

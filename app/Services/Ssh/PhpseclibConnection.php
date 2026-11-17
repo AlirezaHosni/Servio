@@ -22,7 +22,9 @@ final class PhpseclibConnection implements SshConnection
         // #[\SensitiveParameter]: if an exception happens, PHP hides these values
         // in stack traces, so keys never end up in log files.
         #[\SensitiveParameter] private readonly string $privateKey,
-        private readonly int $connectTimeout = 10,
+        // 20s, close to OpenSSH's own patience (~21s on Windows). 10s was too short behind a
+        // VPN tunnel (Xray/TUN), whose FIRST connection to a new host can stall for >10s.
+        private readonly int $connectTimeout = 20,
     ) {
         // Nothing happens on the network yet: phpseclib connects lazily.
         $this->ssh = new SSH2($host, $port, $connectTimeout);
@@ -41,10 +43,10 @@ final class PhpseclibConnection implements SshConnection
             // Opens the TCP socket + does the key exchange. No credentials are sent yet.
             $line = $this->ssh->getServerPublicHostKey();
         } catch (ServiceUnavailableException $e) {
-            // Port closed / host down / DNS failure: phpseclib's message has the OS error text.
-            throw new SshException($e->getMessage().'.', previous: $e);
+            // Port closed / host down / DNS failure / TCP timeout: phpseclib's message has the OS error text.
+            throw new ServerUnreachableException($e->getMessage().'.', previous: $e);
         } catch (Throwable $e) {
-            throw new SshException(
+            throw new ServerUnreachableException(
                 "No SSH server answered on {$this->host}:{$this->port}. Check the IP and port, ".
                 'and that a firewall allows SSH from this machine.',
                 previous: $e,

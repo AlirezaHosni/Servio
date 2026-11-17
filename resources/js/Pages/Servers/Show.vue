@@ -1,5 +1,5 @@
 <script setup>
-import { watch } from 'vue';
+import { computed, watch } from 'vue';
 import { Head, router, usePoll } from '@inertiajs/vue3';
 import StatusBadge from '../../Components/StatusBadge.vue';
 
@@ -19,6 +19,23 @@ watch(
 
 const testConnection = () => {
     router.post(`/servers/${props.server.id}/connection-test`, {}, { preserveScroll: true });
+};
+
+// The job's error message for a mismatch starts with this (HostKeyMismatchException::for).
+const hostKeyChanged = computed(() => props.server.last_error?.startsWith('Host key changed') ?? false);
+
+const forgetHostKey = () => {
+    const ok = confirm(
+        'Forget the pinned host key?\n\n' +
+            'Only do this if you KNOW the server changed (e.g. you reinstalled it). ' +
+            'If you did not, someone may be intercepting the connection.\n\n' +
+            'Servio will reconnect and trust whatever key it sees next. ' +
+            'Compare the new fingerprint with the server afterwards.',
+    );
+
+    if (ok) {
+        router.delete(`/servers/${props.server.id}/host-key`, { preserveScroll: true });
+    }
 };
 
 const destroy = () => {
@@ -52,6 +69,13 @@ const destroy = () => {
     <div v-if="server.status === 'failed' && server.last_error" class="mt-6 rounded-md border border-red-800 bg-red-950/40 p-4 text-sm text-red-300">
         <p class="font-medium">Connection failed</p>
         <p class="mt-1 break-words">{{ server.last_error }}</p>
+        <button
+            v-if="hostKeyChanged"
+            class="mt-3 rounded-md border border-red-700 px-3 py-1.5 text-xs font-medium text-red-200 hover:bg-red-900/50"
+            @click="forgetHostKey"
+        >
+            I reinstalled this server: forget the old host key
+        </button>
     </div>
 
     <div v-if="server.is_busy" class="mt-6 rounded-md border border-amber-800 bg-amber-950/30 p-4 text-sm text-amber-200">
@@ -78,6 +102,13 @@ const destroy = () => {
                 <template v-if="server.host_key_fingerprint">{{ server.host_key_type }} {{ server.host_key_fingerprint }}</template>
                 <template v-else>not pinned yet</template>
             </dd>
+            <button
+                v-if="server.host_key_fingerprint && !server.is_busy"
+                class="mt-2 text-xs text-zinc-500 underline hover:text-zinc-300"
+                @click="forgetHostKey"
+            >
+                Forget host key
+            </button>
         </div>
     </dl>
 </template>

@@ -23,10 +23,10 @@ use Throwable;
  * SSH can take seconds, and a web request must answer in milliseconds.
  */
 #[Tries(1)] // testing is cheap to redo by clicking again; don't retry silently
-#[Timeout(60)] // the worker kills the job after 60s…
+#[Timeout(120)] // worst case ~100s: 2 connect attempts (~40s each) + login + command. Keep < queue retry_after!
 #[FailOnTimeout] // …and marks it failed (→ failed() below runs)
 #[DeleteWhenMissingModels] // server deleted while the job waited? just drop the job
-#[UniqueFor(120)] // ShouldBeUnique: at most one queued test per server
+#[UniqueFor(180)] // ShouldBeUnique: at most one queued test per server (lock outlives the timeout)
 class TestServerConnection implements ShouldBeUnique, ShouldQueue
 {
     use Queueable;
