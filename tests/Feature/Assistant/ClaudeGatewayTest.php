@@ -6,6 +6,7 @@ use App\Services\Claude\AnthropicClaudeGateway;
 use App\Services\Claude\ClaudeException;
 use App\Services\Claude\ClaudeGateway;
 use App\Services\Claude\ClaudeRequest;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Fakes\FakeClaudeGateway;
 use Tests\Fakes\FakeHttpTransport;
 use Tests\TestCase;
@@ -17,6 +18,7 @@ class ClaudeGatewayTest extends TestCase
 {
     private const CONFIG = [
         'key' => 'sk-ant-test',
+        'base_url' => 'https://api.anthropic.com',
         'model' => 'claude-opus-5-5',
         'max_tokens' => 16000,
         'timeout' => 30.0,
@@ -127,6 +129,70 @@ class ClaudeGatewayTest extends TestCase
         }
     }
 
+    public function test_requests_go_to_the_official_api_by_default(): void
+    {
+        // Even if the process environment says otherwise: config is the only source.
+        putenv('ANTHROPIC_BASE_URL=https://somewhere-else.example.com');
+
+        try {
+            $http = new FakeHttpTransport(body: $this->okBody());
+            (new AnthropicClaudeGateway([...self::CONFIG, 'base_url' => ''], $http))
+                ->send(new ClaudeRequest(messages: [['role' => 'user', 'content' => 'hi']]));
+
+            $this->assertSame('https://api.anthropic.com/v1/messages', (string) $http->requests[0]->getUri());
+        } finally {
+            putenv('ANTHROPIC_BASE_URL');
+        }
+    }
+
+    public function test_a_custom_base_url_is_used_including_its_path(): void
+    {
+        $http = new FakeHttpTransport(body: $this->okBody());
+
+        (new AnthropicClaudeGateway([...self::CONFIG, 'base_url' => 'https://gateway.example.com/anthropic/'], $http))
+            ->send(new ClaudeRequest(messages: [['role' => 'user', 'content' => 'hi']]));
+
+        $this->assertSame('https://gateway.example.com/anthropic/v1/messages', (string) $http->requests[0]->getUri());
+    }
+
+    public function test_plain_http_is_allowed_only_for_localhost(): void
+    {
+        $http = new FakeHttpTransport(body: $this->okBody());
+
+        (new AnthropicClaudeGateway([...self::CONFIG, 'base_url' => 'http://127.0.0.1:4000'], $http))
+            ->send(new ClaudeRequest(messages: [['role' => 'user', 'content' => 'hi']]));
+
+        $this->assertSame('http://127.0.0.1:4000/v1/messages', (string) $http->requests[0]->getUri());
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function unsafeBaseUrls(): array
+    {
+        return [
+            'plain http to another host' => ['http://gateway.example.com', 'must use https'],
+            'credentials in the URL' => ['https://user:pass@gateway.example.com', 'must not contain credentials'],
+            'query string' => ['https://gateway.example.com?key=abc', 'must not contain credentials'],
+            'not a URL' => ['gateway.example.com', 'not a valid URL'],
+            'other scheme' => ['ftp://gateway.example.com', 'not a valid URL'],
+        ];
+    }
+
+    #[DataProvider('unsafeBaseUrls')]
+    public function test_unsafe_base_urls_are_refused_before_sending_anything(string $url, string $message): void
+    {
+        $http = new FakeHttpTransport(body: $this->okBody());
+
+        try {
+            (new AnthropicClaudeGateway([...self::CONFIG, 'base_url' => $url], $http))
+                ->send(new ClaudeRequest(messages: [['role' => 'user', 'content' => 'hi']]));
+            $this->fail('Expected a ClaudeException');
+        } catch (ClaudeException $e) {
+            $this->assertStringContainsString($message, $e->getMessage());
+        }
+
+        $this->assertCount(0, $http->requests, 'the key must never be sent to an unsafe URL');
+    }
+
     public function test_the_container_gives_the_real_gateway(): void
     {
         $this->assertInstanceOf(AnthropicClaudeGateway::class, $this->app->make(ClaudeGateway::class));
@@ -138,6 +204,7 @@ class ClaudeGatewayTest extends TestCase
         $this->app->instance(ClaudeGateway::class, $claude);
 
         $this->artisan('servio:claude-ping')
+            ->expectsOutputToContain('Endpoint: https://api.anthropic.com')
             ->expectsOutputToContain('Reply: pong')
             ->expectsOutputToContain('Claude is reachable')
             ->assertSuccessful();

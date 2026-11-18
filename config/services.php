@@ -42,6 +42,9 @@ return [
      */
     'anthropic' => [
         'key' => env('ANTHROPIC_API_KEY'),
+        // Where requests go. Change it only to route through a gateway/proxy you trust:
+        // it receives the API key and every message. Must be https (http only for localhost).
+        'base_url' => env('ANTHROPIC_BASE_URL') ?: 'https://api.anthropic.com',
         'model' => env('ANTHROPIC_MODEL', 'claude-opus-5-5'),
         'max_tokens' => (int) env('ANTHROPIC_MAX_TOKENS', 16000),
         // How many tool rounds Claude may do for ONE user message before Servio stops it:

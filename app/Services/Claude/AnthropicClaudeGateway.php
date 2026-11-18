@@ -98,11 +98,48 @@ class AnthropicClaudeGateway implements ClaudeGateway
 
         return $this->client ??= new Client(
             apiKey: $key,
+            // Always explicit too: with null, the SDK reads ANTHROPIC_BASE_URL from the process
+            // environment by itself, which works until `config:cache` and then silently doesn't.
+            baseUrl: self::validBaseUrl((string) ($this->config['base_url'] ?? '')),
             requestOptions: array_filter([
                 'timeout' => $this->config['timeout'],
                 'maxRetries' => $this->config['max_retries'],
                 'transporter' => $this->transporter,
             ], fn ($value) => $value !== null),
         );
+    }
+
+    public const DEFAULT_BASE_URL = 'https://api.anthropic.com';
+
+    /**
+     * The base URL receives the API key (in a header) and every message, including server
+     * output. So: https only, because over plain http anyone on the network path could read
+     * the key. Plain http is allowed only to this machine (a local proxy or mock server).
+     */
+    public static function validBaseUrl(string $url): string
+    {
+        $url = rtrim(trim($url), '/');
+
+        if ($url === '') {
+            return self::DEFAULT_BASE_URL;
+        }
+
+        $parts = parse_url($url);
+        $scheme = strtolower($parts['scheme'] ?? '');
+        $host = strtolower(trim($parts['host'] ?? '', '[]'));
+
+        if ($host === '' || ! in_array($scheme, ['https', 'http'], true)) {
+            throw new ClaudeException("ANTHROPIC_BASE_URL is not a valid URL: {$url}");
+        }
+
+        if (isset($parts['user']) || isset($parts['query']) || isset($parts['fragment'])) {
+            throw new ClaudeException('ANTHROPIC_BASE_URL must not contain credentials, a query string or a fragment.');
+        }
+
+        if ($scheme === 'http' && ! in_array($host, ['localhost', '127.0.0.1', '::1'], true)) {
+            throw new ClaudeException('ANTHROPIC_BASE_URL must use https (the API key is sent to it). Plain http is only allowed for localhost.');
+        }
+
+        return $url;
     }
 }

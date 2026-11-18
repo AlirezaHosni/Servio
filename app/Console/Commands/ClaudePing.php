@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Services\Claude\AnthropicClaudeGateway;
 use App\Services\Claude\ClaudeException;
 use App\Services\Claude\ClaudeGateway;
 use App\Services\Claude\ClaudeRequest;
@@ -22,6 +23,9 @@ class ClaudePing extends Command
     public function handle(ClaudeGateway $claude): int
     {
         $this->line('Model: <info>'.config('services.anthropic.model').'</info>');
+
+        $endpoint = rtrim((string) config('services.anthropic.base_url'), '/') ?: AnthropicClaudeGateway::DEFAULT_BASE_URL;
+        $this->line("Endpoint: <info>{$endpoint}</info>".($endpoint === AnthropicClaudeGateway::DEFAULT_BASE_URL ? '' : ' <comment>(custom)</comment>'));
 
         $started = microtime(true);
 
