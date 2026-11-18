@@ -37,7 +37,7 @@ Route::middleware('auth')->group(function () {
     Route::scopeBindings()->group(function () {
         Route::post('/servers/{server}/tasks', [ServerTaskController::class, 'store'])->name('servers.tasks.store');
         Route::get('/servers/{server}/tasks/{task}', [ServerTaskController::class, 'show'])->name('servers.tasks.show');
-        Route::get('/servers/{server}/tasks/{task}/output', TaskOutputController::class)->name('servers.tasks.output');
+        Route::get('/servers/{server}/tasks/{taskId}/output', TaskOutputController::class)->whereNumber('taskId')->name('servers.tasks.output');
     });
 
     Route::resource('ssh-keys', SshKeyController::class)->only(['index', 'store', 'destroy']);

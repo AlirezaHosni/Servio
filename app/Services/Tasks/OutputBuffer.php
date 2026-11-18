@@ -7,18 +7,28 @@ use App\Models\Task;
 /**
  * Collects output chunks and writes them to the task in batches.
  *
- * Why: `apt install` can print hundreds of tiny chunks per second. One UPDATE per chunk
- * would hammer MySQL for nothing: the page only polls every ~1-2s anyway. So we write
+ * Why batches: `apt install` can print hundreds of tiny chunks per second. One UPDATE per
+ * chunk would hammer MySQL for nothing: the page only polls every ~1s anyway. So we write
  * at most about once per second (or sooner when a lot has piled up).
  *
- * Also a safety limit: a runaway command (`yes`, a log tail…) would otherwise fill the
- * database. After MAX_STORED_BYTES we stop storing and say so once.
+ * Why a size limit: a runaway command (`yes`, `tail -f`…) would otherwise fill the database.
+ * Real tasks almost always print well under 1 MB, so 1 MB is stored in full.
+ *
+ * Which part to keep when it's too big: the START (what ran) and the END (the error, the
+ * "Build failed" line). The middle is what's dropped. How, without breaking the live log:
+ *
+ *   - the first HEAD_BYTES are written live, as usual
+ *   - after that, the live log pauses and we keep only the LAST TAIL_BYTES in memory
+ *   - when the command ends, that tail is appended, with a note saying how much was skipped
+ *
+ * The stored output is APPEND-ONLY: we never rewrite bytes already written. That matters
+ * because the browser asks "what's new after byte N?". If we replaced the stored text, its
+ * byte N would point somewhere else and the page would show garbage.
  *
  * And UTF-8 safety: SSH chunks are cut at arbitrary BYTES, so a multi-byte character
  * (é = 2 bytes, Persian letters = 2, emoji = 4) can be split across two chunks. MySQL's
  * utf8mb4 column REJECTS half a character ("Incorrect string value: '\xD9'"), which
- * would crash the task. So we only ever write complete characters, and hold the
- * unfinished tail back until the next chunk completes it.
+ * would crash the task. So we only ever write complete characters.
  */
 final class OutputBuffer
 {
@@ -26,13 +36,29 @@ final class OutputBuffer
 
     public const FLUSH_AT_BYTES = 64 * 1024;
 
-    public const MAX_STORED_BYTES = 5 * 1024 * 1024;
+    /** Written live. */
+    public const HEAD_BYTES = 512 * 1024;
 
+    /** Kept from the end and added when the command finishes. */
+    public const TAIL_BYTES = 512 * 1024;
+
+    /** Output up to this size is stored complete (plus Servio's short notes). */
+    public const MAX_STORED_BYTES = self::HEAD_BYTES + self::TAIL_BYTES;
+
+    /** Head bytes waiting for the next write. */
     private string $pending = '';
 
-    private int $stored = 0;
+    /** Head bytes already written. */
+    private int $storedHead = 0;
 
-    private bool $truncated = false;
+    /** True once the head is full: from then on, chunks go to $tail. */
+    private bool $inTail = false;
+
+    /** The last bytes seen after the head (a bit more than TAIL_BYTES, trimmed in batches). */
+    private string $tail = '';
+
+    /** Bytes dropped from the front of $tail: the "omitted" middle. */
+    private int $omitted = 0;
 
     private float $lastFlush;
 
@@ -43,33 +69,91 @@ final class OutputBuffer
 
     public function add(string $chunk): void
     {
-        if ($this->truncated) {
-            return; // over the limit: drop the rest (the command keeps running)
-        }
-
-        $room = self::MAX_STORED_BYTES - $this->stored - strlen($this->pending);
-
-        if (strlen($chunk) > $room) {
-            $this->pending .= substr($chunk, 0, max(0, $room));
-            $this->pending .= "\n[servio] Output exceeded 5 MB; the rest is not stored.\n";
-            $this->truncated = true;
-            $this->flush();
+        if ($this->inTail) {
+            $this->addToTail($chunk);
 
             return;
         }
 
-        $this->pending .= $chunk;
+        $room = self::HEAD_BYTES - $this->storedHead - strlen($this->pending);
 
-        if (strlen($this->pending) >= self::FLUSH_AT_BYTES
-            || microtime(true) - $this->lastFlush >= self::FLUSH_EVERY_SECONDS) {
-            $this->write(final: false);
+        if (strlen($chunk) <= $room) {
+            $this->pending .= $chunk;
+
+            if (strlen($this->pending) >= self::FLUSH_AT_BYTES
+                || microtime(true) - $this->lastFlush >= self::FLUSH_EVERY_SECONDS) {
+                $this->write(final: false);
+            }
+
+            return;
+        }
+
+        // This chunk fills the head. Take what fits, but don't cut a character in half:
+        // an unfinished character at the cut moves over to the tail with the rest.
+        $this->pending .= substr($chunk, 0, $room);
+        $cut = self::completeUtf8Length($this->pending);
+        $carry = substr($this->pending, $cut);
+        $this->pending = substr($this->pending, 0, $cut);
+
+        $this->pending .= "\n[servio] Output passed ".self::kb(self::HEAD_BYTES).': the live log pauses here.'
+            .' The end of the output is added when the command finishes.'."\n";
+        $this->write(final: true);
+
+        $this->inTail = true;
+        $this->addToTail($carry.substr($chunk, $room));
+    }
+
+    /** The command ended: write everything that's left. Safe to call more than once. */
+    public function flush(): void
+    {
+        if (! $this->inTail) {
+            $this->write(final: true);
+
+            return;
+        }
+
+        $this->trimTail(self::TAIL_BYTES);
+
+        // Trimming cut at a byte, maybe inside a character: skip its leftover continuation
+        // bytes (10xxxxxx) so the tail starts on a whole character.
+        $skip = 0;
+        while ($skip < min(3, strlen($this->tail)) && (ord($this->tail[$skip]) & 0b1100_0000) === 0b1000_0000) {
+            $skip++;
+        }
+        if ($skip > 0) {
+            $this->tail = substr($this->tail, $skip);
+            $this->omitted += $skip;
+        }
+
+        $text = $this->omitted > 0
+            ? "\n[servio] … ".self::kb($this->omitted)." of output omitted. The last part follows. …\n".$this->tail
+            : $this->tail;
+
+        $this->task->appendOutput(mb_scrub($text, 'UTF-8'));
+
+        $this->tail = '';
+        $this->omitted = 0;
+    }
+
+    private function addToTail(string $chunk): void
+    {
+        $this->tail .= $chunk;
+
+        // Trim only when it's TWICE the limit: trimming on every chunk would copy ~512 KB
+        // per chunk (substr makes a new string), thousands of times for a chatty command.
+        if (strlen($this->tail) > 2 * self::TAIL_BYTES) {
+            $this->trimTail(self::TAIL_BYTES);
         }
     }
 
-    /** Write EVERYTHING pending. Called once more when the command has ended. */
-    public function flush(): void
+    private function trimTail(int $keep): void
     {
-        $this->write(final: true);
+        $drop = strlen($this->tail) - $keep;
+
+        if ($drop > 0) {
+            $this->tail = substr($this->tail, $drop);
+            $this->omitted += $drop;
+        }
     }
 
     private function write(bool $final): void
@@ -84,10 +168,15 @@ final class OutputBuffer
             // Bytes that are not valid UTF-8 at all (binary output, other encodings)
             // become "?" instead of crashing the UPDATE.
             $this->task->appendOutput(mb_scrub($ready, 'UTF-8'));
-            $this->stored += strlen($ready);
+            $this->storedHead += strlen($ready);
         }
 
         $this->lastFlush = microtime(true);
+    }
+
+    private static function kb(int $bytes): string
+    {
+        return number_format((int) ceil($bytes / 1024)).' KB';
     }
 
     /**

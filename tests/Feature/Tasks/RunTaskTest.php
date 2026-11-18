@@ -182,19 +182,60 @@ class RunTaskTest extends TestCase
         $this->assertSame("binary: ?? ok\n", $task->refresh()->output);
     }
 
-    public function test_runaway_output_is_capped(): void
+    public function test_output_up_to_the_limit_is_stored_complete(): void
+    {
+        $task = Task::factory()->create();
+        $lines = array_map(fn ($i) => "line {$i}\n", range(1, 80000)); // ~800 KB: past the head, under the limit
+
+        $buffer = new OutputBuffer($task);
+        foreach (array_chunk($lines, 100) as $piece) {
+            $buffer->add(implode('', $piece));
+        }
+        $buffer->flush();
+
+        $output = $task->refresh()->output;
+        $this->assertStringContainsString('[servio] Output passed 512 KB', $output); // live log paused…
+        $this->assertStringNotContainsString('omitted', $output);                    // …but nothing lost
+        $withoutNote = preg_replace('/\n\[servio\] Output passed[^\n]*\n/', '', $output);
+        $this->assertSame(implode('', $lines), $withoutNote);
+    }
+
+    public function test_runaway_output_keeps_the_start_and_the_end(): void
     {
         $task = Task::factory()->create();
 
         $buffer = new OutputBuffer($task);
-        $buffer->add(str_repeat('y', OutputBuffer::MAX_STORED_BYTES + 1000));
-        $buffer->add("this arrives after the cap\n");
+        $buffer->add("== deploy started ==\n");
+        for ($i = 0; $i < 50; $i++) {
+            $buffer->add(str_repeat("noise\n", 20000)); // 120 KB each, 6 MB in total
+        }
+        $buffer->add("ERROR: the build failed\n");
         $buffer->flush();
 
         $output = $task->refresh()->output;
-        $this->assertLessThan(OutputBuffer::MAX_STORED_BYTES + 200, strlen($output));
-        $this->assertStringContainsString('[servio] Output exceeded 5 MB', $output);
-        $this->assertStringNotContainsString('this arrives after the cap', $output);
+        $this->assertStringStartsWith("== deploy started ==\n", $output);            // the start
+        $this->assertStringEndsWith("ERROR: the build failed\n", $output);           // the end: the useful part
+        $this->assertMatchesRegularExpression('/\[servio\] … [\d,]+ KB of output omitted/', $output);
+        $this->assertLessThan(OutputBuffer::MAX_STORED_BYTES + 500, strlen($output)); // capped
+    }
+
+    public function test_characters_stay_intact_at_the_head_and_tail_cuts(): void
+    {
+        $task = Task::factory()->create();
+
+        $buffer = new OutputBuffer($task);
+        for ($i = 0; $i < 400; $i++) {
+            // 7-byte pieces of 2-byte characters: the head and tail cuts land inside a character.
+            foreach (str_split(str_repeat('س', 2000), 7) as $piece) {
+                $buffer->add($piece);
+            }
+        }
+        $buffer->flush();
+
+        $output = $task->refresh()->output;
+        $this->assertTrue(mb_check_encoding($output, 'UTF-8'));
+        $this->assertStringNotContainsString('?', $output, 'no character was broken and scrubbed');
+        $this->assertStringContainsString('omitted', $output);
     }
 
     public function test_the_task_runner_records_and_queues_the_task(): void

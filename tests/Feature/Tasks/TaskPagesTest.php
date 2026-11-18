@@ -9,6 +9,7 @@ use App\Models\Server;
 use App\Models\Task;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -119,6 +120,42 @@ class TaskPagesTest extends TestCase
         // offset 2 points INSIDE "س": snapped back to 1, so the whole character is returned.
         $this->actingAs($task->server->user)->getJson("{$url}?offset=2")
             ->assertJson(['chunk' => 'سb', 'offset' => 4, 'has_more' => false]);
+    }
+
+    public function test_output_endpoint_reads_only_a_slice_not_the_whole_log(): void
+    {
+        $task = Task::factory()->create();
+        $task->appendOutput(str_repeat('x', 100000));
+        $url = "/servers/{$task->server_id}/tasks/{$task->id}/output";
+
+        $queries = [];
+        DB::listen(function ($query) use (&$queries) {
+            $queries[] = $query->sql;
+        });
+
+        $this->actingAs($task->server->user)->getJson("{$url}?offset=99990")
+            ->assertJson(['chunk' => str_repeat('x', 10), 'offset' => 100000]);
+
+        $taskQueries = array_filter($queries, fn ($sql) => str_contains($sql, '"tasks"') || str_contains($sql, ' tasks '));
+        $this->assertNotEmpty($taskQueries);
+        foreach ($taskQueries as $sql) {
+            $this->assertStringNotContainsString('select *', strtolower($sql), "loads the whole row: {$sql}");
+            $this->assertStringNotContainsString('"output"', $sql, "selects the output column: {$sql}");
+        }
+    }
+
+    public function test_a_chunk_cut_by_the_size_limit_never_ends_inside_a_character(): void
+    {
+        $task = Task::factory()->create();
+        $task->appendOutput('a'.str_repeat('س', TaskOutputController::MAX_CHUNK_BYTES)); // the limit lands inside "س"
+        $url = "/servers/{$task->server_id}/tasks/{$task->id}/output";
+
+        $first = $this->actingAs($task->server->user)->getJson("{$url}?offset=0")->json();
+        $this->assertSame(TaskOutputController::MAX_CHUNK_BYTES - 1, strlen($first['chunk']));
+        $this->assertTrue(mb_check_encoding($first['chunk'], 'UTF-8'));
+
+        $second = $this->actingAs($task->server->user)->getJson("{$url}?offset={$first['offset']}")->json();
+        $this->assertStringStartsWith('س', $second['chunk']);
     }
 
     public function test_a_big_log_is_sent_in_pieces(): void

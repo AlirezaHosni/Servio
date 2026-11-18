@@ -52,7 +52,7 @@ class Task extends Model
      * Append a chunk of output IN THE DATABASE, without reading or rewriting what's there.
      *
      * The naive way ($task->output .= $chunk; $task->save()) sends the WHOLE log back every
-     * time: fine for 1 KB, terrible for a 5 MB provisioning log written every second.
+     * time: fine for 1 KB, wasteful for a 1 MB provisioning log written every second.
      *
      * The SQL differs per database: that's why there are two versions. MySQL (the app)
      * uses CONCAT(); SQLite (the tests) uses ||. (The SQLite bundled with this PHP is
@@ -74,5 +74,32 @@ class Task extends Model
             "UPDATE {$this->getTable()} SET output = {$expression}, updated_at = ? WHERE id = ?",
             [$chunk, now(), $this->getKey()],
         );
+    }
+
+    /**
+     * Read PART of the output, by BYTES, without loading the whole column into PHP.
+     *
+     * The log page asks every second for "what's new after byte N". Loading a 1 MB column
+     * just to send back 200 bytes is wasteful; the database can cut the piece itself.
+     *
+     * Careful: on a text column, SUBSTRING()/substr() count CHARACTERS, not bytes ("س" is 1
+     * character but 2 bytes). Our offsets are bytes, so we cast to binary first: then the
+     * positions are bytes. (SQL positions start at 1, PHP offsets at 0: hence the + 1.)
+     *
+     * @return array{bytes: string, total: int} the requested bytes (may end mid-character)
+     *                                          and the total output size in bytes
+     */
+    public function outputSlice(int $from, int $length): array
+    {
+        $sql = $this->getConnection()->getDriverName() === 'sqlite'
+            ? 'SELECT substr(CAST(output AS BLOB), ?, ?) AS bytes, length(CAST(output AS BLOB)) AS total'
+            : 'SELECT SUBSTRING(CAST(output AS BINARY), ?, ?) AS bytes, LENGTH(output) AS total';
+
+        $row = $this->getConnection()->selectOne(
+            "{$sql} FROM {$this->getTable()} WHERE id = ?",
+            [$from + 1, $length, $this->getKey()],
+        );
+
+        return ['bytes' => (string) $row?->bytes, 'total' => (int) $row?->total];
     }
 }
