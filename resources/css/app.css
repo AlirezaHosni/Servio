@@ -10,3 +10,53 @@
     --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
 }
+
+/*
+ * Dark scrollbars everywhere (textareas, the task log, modals, the page itself).
+ *
+ * color-scheme: dark tells the browser the page is dark, so its OWN built-in parts
+ * (scrollbars, the textarea resize grip, date pickers, autofill) use dark versions
+ * instead of the default white ones. It's one line and fixes most of it.
+ */
+:root {
+    color-scheme: dark;
+}
+
+/*
+ * Then a slimmer, quieter look. Two syntaxes, because browsers differ:
+ *   - scrollbar-color / scrollbar-width: the standard (Firefox, Chrome 121+, Edge)
+ *   - ::-webkit-scrollbar: the older way, still needed for Safari
+ * Chrome ignores ::-webkit-scrollbar when the standard properties are set, so they don't clash.
+ */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-zinc-700) transparent; /* thumb, track */
+}
+
+*:hover {
+    scrollbar-color: var(--color-zinc-600) transparent;
+}
+
+::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background-color: var(--color-zinc-700);
+    border-radius: 9999px;
+    border: 2px solid transparent; /* with background-clip: a slim thumb inside a 10px gutter */
+    background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background-color: var(--color-zinc-600);
+}
+
+::-webkit-scrollbar-corner {
+    background: transparent;
+}
