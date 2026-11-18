@@ -57,4 +57,9 @@ class User extends Authenticatable
     {
         return $this->hasMany(SshKey::class);
     }
+
+    public function conversations(): HasMany
+    {
+        return $this->hasMany(Conversation::class);
+    }
 }

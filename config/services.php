@@ -35,4 +35,21 @@ return [
         ],
     ],
 
+    /*
+     * Claude API, for the Servio assistant. env() is read ONLY here: the rest of the app
+     * uses config('services.anthropic.*'). (After `php artisan config:cache`, .env is no
+     * longer loaded and env() outside config files returns null.)
+     */
+    'anthropic' => [
+        'key' => env('ANTHROPIC_API_KEY'),
+        'model' => env('ANTHROPIC_MODEL', 'claude-opus-5-5'),
+        'max_tokens' => (int) env('ANTHROPIC_MAX_TOKENS', 16000),
+        // How many tool rounds Claude may do for ONE user message before Servio stops it:
+        // a safety limit against loops (and surprise bills).
+        'max_tool_rounds' => (int) env('ANTHROPIC_MAX_TOOL_ROUNDS', 10),
+        'timeout' => (float) env('ANTHROPIC_TIMEOUT', 300),
+        // The SDK retries rate limits / overloads / network errors itself, with backoff.
+        'max_retries' => (int) env('ANTHROPIC_MAX_RETRIES', 2),
+    ],
+
 ];
