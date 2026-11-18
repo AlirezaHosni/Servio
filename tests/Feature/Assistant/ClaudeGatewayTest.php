@@ -6,6 +6,7 @@ use App\Services\Claude\AnthropicClaudeGateway;
 use App\Services\Claude\ClaudeException;
 use App\Services\Claude\ClaudeGateway;
 use App\Services\Claude\ClaudeRequest;
+use GuzzleHttp\Exception\ConnectException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Fakes\FakeClaudeGateway;
 use Tests\Fakes\FakeHttpTransport;
@@ -191,6 +192,54 @@ class ClaudeGatewayTest extends TestCase
         }
 
         $this->assertCount(0, $http->requests, 'the key must never be sent to an unsafe URL');
+    }
+
+    private function sendThrough(FakeHttpTransport $http, string $baseUrl = 'https://gateway.example.com'): ClaudeException
+    {
+        try {
+            (new AnthropicClaudeGateway([...self::CONFIG, 'base_url' => $baseUrl], $http))
+                ->send(new ClaudeRequest(messages: [['role' => 'user', 'content' => 'hi']]));
+        } catch (ClaudeException $e) {
+            return $e;
+        }
+
+        $this->fail('Expected a ClaudeException');
+    }
+
+    public function test_a_missing_ca_bundle_names_the_real_host_and_the_fix(): void
+    {
+        // What Guzzle throws on Windows/WAMP when php.ini has no CA bundle.
+        $http = new FakeHttpTransport(failWith: fn ($request) => new ConnectException(
+            'cURL error 60: SSL certificate problem: unable to get local issuer certificate (see https://curl.haxx.se/libcurl/c/libcurl-errors.html) for https://gateway.example.com/v1/messages',
+            $request,
+        ));
+
+        $e = $this->sendThrough($http);
+
+        $this->assertStringContainsString("Couldn't reach gateway.example.com", $e->getMessage()); // not api.anthropic.com
+        $this->assertStringContainsString('cURL error 60', $e->getMessage());                     // the real reason
+        $this->assertStringContainsString('curl.cainfo', $e->getMessage());                       // and the fix
+        $this->assertFalse($e->retryable, 'it fails the same way every time until php.ini is fixed');
+    }
+
+    public function test_a_refused_connection_shows_the_reason_and_is_retryable(): void
+    {
+        $http = new FakeHttpTransport(failWith: fn ($request) => new ConnectException('cURL error 7: Failed to connect to gateway.example.com port 443: Connection refused', $request));
+
+        $e = $this->sendThrough($http);
+
+        $this->assertStringContainsString("Couldn't reach gateway.example.com: cURL error 7", $e->getMessage());
+        $this->assertTrue($e->retryable);
+    }
+
+    public function test_the_api_key_never_appears_in_an_error_message(): void
+    {
+        $http = new FakeHttpTransport(failWith: fn ($request) => new ConnectException('proxy said: bad header sk-ant-test', $request));
+
+        $e = $this->sendThrough($http);
+
+        $this->assertStringNotContainsString('sk-ant-test', $e->getMessage());
+        $this->assertStringContainsString('[redacted]', $e->getMessage());
     }
 
     public function test_the_container_gives_the_real_gateway(): void

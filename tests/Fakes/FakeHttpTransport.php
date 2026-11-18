@@ -19,11 +19,19 @@ class FakeHttpTransport implements ClientInterface
     /** @var list<RequestInterface> */
     public array $requests = [];
 
-    public function __construct(private int $status = 200, private array $body = []) {}
+    /**
+     * @param  (\Closure(RequestInterface): \Throwable)|null  $failWith  simulate a network failure
+     *                                                                   (DNS, TLS, refused…) instead of answering
+     */
+    public function __construct(private int $status = 200, private array $body = [], private ?\Closure $failWith = null) {}
 
     public function sendRequest(RequestInterface $request): ResponseInterface
     {
         $this->requests[] = $request;
+
+        if ($this->failWith !== null) {
+            throw ($this->failWith)($request);
+        }
 
         return new Response($this->status, ['content-type' => 'application/json', 'request-id' => 'req_fake'], json_encode($this->body));
     }

@@ -50,7 +50,8 @@ class AnthropicClaudeGateway implements ClaudeGateway
         try {
             $message = $this->client()->messages->create(...$params);
         } catch (AnthropicException $e) {
-            throw ClaudeException::fromSdk($e);
+            // Error texts end up in logs and the UI: make sure the key can never be in them.
+            throw ClaudeException::fromSdk($e, secrets: [(string) ($this->config['key'] ?? '')]);
         }
 
         // SDK object → the API's JSON shape (snake_case), exactly what we store and send back.
