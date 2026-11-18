@@ -1,21 +1,24 @@
 <script setup>
 import { computed, watch } from 'vue';
-import { Head, router, usePoll } from '@inertiajs/vue3';
+import { Head, Link, router, useForm, usePoll } from '@inertiajs/vue3';
 import StatusBadge from '../../Components/StatusBadge.vue';
 
 const props = defineProps({
     server: { type: Object, required: true },
+    tasks: { type: Array, required: true }, // the 10 latest (TaskResource: no script/output)
 });
 
-// Poll every 2s, but ONLY while a test job is running, and ask the server for
-// just the `server` prop (a partial reload: shared props like auth aren't recomputed).
-const { start, stop } = usePoll(2000, { only: ['server'] }, { autoStart: false });
+// Poll every 2s, but ONLY while something is in progress (a connection test or a task),
+// and ask for just `server` + `tasks` (a partial reload: shared props aren't recomputed).
+const { start, stop } = usePoll(2000, { only: ['server', 'tasks'] }, { autoStart: false });
 
-watch(
-    () => props.server.is_busy,
-    (busy) => (busy ? start() : stop()),
-    { immediate: true },
-);
+const somethingRunning = computed(() => props.server.is_busy || props.tasks.some((t) => t.is_active));
+
+watch(somethingRunning, (busy) => (busy ? start() : stop()), { immediate: true });
+
+// "Run command": the server redirects to the new task's page, where the live log is.
+const command = useForm({ command: '' });
+const runCommand = () => command.post(`/servers/${props.server.id}/tasks`);
 
 const testConnection = () => {
     router.post(`/servers/${props.server.id}/connection-test`, {}, { preserveScroll: true });
@@ -111,4 +114,58 @@ const destroy = () => {
             </button>
         </div>
     </dl>
+
+    <!-- Run command -->
+    <section class="mt-10">
+        <h2 class="text-lg font-semibold">Run command</h2>
+        <p class="mt-1 text-sm text-amber-300/90">
+            ⚠ Runs as <code class="font-mono">{{ server.ssh_user }}</code> on this server, with no undo. Every run is recorded below.
+        </p>
+
+        <form class="mt-3 space-y-3" @submit.prevent="runCommand">
+            <textarea
+                v-model="command.command"
+                rows="4"
+                spellcheck="false"
+                placeholder="uptime && df -h /"
+                class="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm outline-none focus:border-green-500"
+                @keydown.ctrl.enter="runCommand"
+            />
+            <p v-if="command.errors.command" class="text-sm text-red-400">{{ command.errors.command }}</p>
+            <div class="flex items-center gap-3">
+                <button
+                    type="submit"
+                    :disabled="command.processing || !command.command.trim()"
+                    class="rounded-md bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-500 disabled:opacity-50"
+                >
+                    Run
+                </button>
+                <span class="text-xs text-zinc-500">Ctrl+Enter</span>
+            </div>
+        </form>
+    </section>
+
+    <!-- Recent tasks -->
+    <section class="mt-10">
+        <h2 class="text-lg font-semibold">Recent tasks</h2>
+
+        <p v-if="tasks.length === 0" class="mt-3 text-sm text-zinc-500">Nothing has run on this server yet.</p>
+
+        <ul v-else class="mt-3 divide-y divide-zinc-800 rounded-xl border border-zinc-800">
+            <li v-for="task in tasks" :key="task.id">
+                <Link :href="`/servers/${server.id}/tasks/${task.id}`" class="flex items-center gap-4 px-4 py-3 hover:bg-zinc-900">
+                    <div class="min-w-0 flex-1">
+                        <p class="truncate font-mono text-sm">{{ task.name }}</p>
+                        <p class="text-xs text-zinc-500">
+                            {{ task.created_at }}
+                            <template v-if="task.started_by"> · by {{ task.started_by }}</template>
+                            <template v-if="task.duration"> · {{ task.duration }}</template>
+                            <template v-if="task.exit_code !== null"> · exit {{ task.exit_code }}</template>
+                        </p>
+                    </div>
+                    <StatusBadge :status="task.status" />
+                </Link>
+            </li>
+        </ul>
+    </section>
 </template>

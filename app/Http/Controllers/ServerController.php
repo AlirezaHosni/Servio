@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\ServerStatus;
 use App\Http\Requests\StoreServerRequest;
 use App\Http\Resources\ServerResource;
+use App\Http\Resources\TaskResource;
 use App\Jobs\TestServerConnection;
 use App\Models\Server;
 use Illuminate\Http\RedirectResponse;
@@ -50,6 +51,10 @@ class ServerController extends Controller
 
         return Inertia::render('Servers/Show', [
             'server' => ServerResource::make($server->load('sshKey'))->resolve(),
+            // The 10 latest tasks. A closure, so a poll asking only for `server` skips this query.
+            'tasks' => fn () => TaskResource::collection(
+                $server->tasks()->with('user')->latest()->limit(10)->get()
+            )->resolve(),
         ]);
     }
 

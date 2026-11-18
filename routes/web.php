@@ -4,7 +4,9 @@ use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\ServerConnectionTestController;
 use App\Http\Controllers\ServerController;
 use App\Http\Controllers\ServerHostKeyController;
+use App\Http\Controllers\ServerTaskController;
 use App\Http\Controllers\SshKeyController;
+use App\Http\Controllers\TaskOutputController;
 use Illuminate\Support\Facades\Route;
 
 // Only for visitors who are NOT logged in (logged-in users get redirected to /dashboard).
@@ -28,6 +30,15 @@ Route::middleware('auth')->group(function () {
     Route::post('/servers/{server}/connection-test', ServerConnectionTestController::class)->name('servers.connection-test');
     // DELETE: we're removing something (the pinned key), like `ssh-keygen -R`.
     Route::delete('/servers/{server}/host-key', [ServerHostKeyController::class, 'destroy'])->name('servers.host-key.destroy');
+
+    // scopeBindings(): {task} is looked up THROUGH {server} ($server->tasks()), so
+    // /servers/4/tasks/12 is a 404 unless task 12 really belongs to server 4.
+    // Without it, the server check could pass while the task belongs to another server.
+    Route::scopeBindings()->group(function () {
+        Route::post('/servers/{server}/tasks', [ServerTaskController::class, 'store'])->name('servers.tasks.store');
+        Route::get('/servers/{server}/tasks/{task}', [ServerTaskController::class, 'show'])->name('servers.tasks.show');
+        Route::get('/servers/{server}/tasks/{task}/output', TaskOutputController::class)->name('servers.tasks.output');
+    });
 
     Route::resource('ssh-keys', SshKeyController::class)->only(['index', 'store', 'destroy']);
 

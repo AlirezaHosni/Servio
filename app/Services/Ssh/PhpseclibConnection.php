@@ -96,6 +96,26 @@ final class PhpseclibConnection implements SshConnection
         return new CommandResult((string) $output, $this->ssh->getExitStatus() ?? -1);
     }
 
+    public function stream(string $command, int $timeout, \Closure $onOutput): int
+    {
+        $this->ssh->setTimeout($timeout);
+
+        try {
+            // With a callback, phpseclib passes each packet of output as it arrives
+            // (instead of collecting it all), and closes the channel if we return true.
+            $this->ssh->exec($command, fn (string $chunk) => $onOutput($chunk));
+        } catch (Throwable $e) {
+            throw new SshException("Lost the connection while the command was running: {$e->getMessage()}", previous: $e);
+        }
+
+        if ($this->ssh->isTimeout()) {
+            throw new CommandTimedOutException("The command was still running after {$timeout}s and was stopped.");
+        }
+
+        // null = the server never sent an exit status (e.g. we cancelled it): treat as failure.
+        return $this->ssh->getExitStatus() ?? -1;
+    }
+
     public function disconnect(): void
     {
         $this->ssh->disconnect();

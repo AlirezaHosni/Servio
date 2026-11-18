@@ -22,8 +22,24 @@ interface SshConnection
     /** @throws SshException when the server rejects our key */
     public function login(): void;
 
-    /** @throws SshException on timeout / lost connection */
+    /**
+     * Run a short command and get ALL its output at the end.
+     *
+     * @throws SshException on timeout / lost connection
+     */
     public function run(string $command, int $timeout = 60): CommandResult;
+
+    /**
+     * Run a (long) command and receive its output in chunks WHILE it runs.
+     * $onOutput(string $chunk) is called for every piece of stdout/stderr that arrives;
+     * if it returns true, the command is stopped (future "cancel" button).
+     *
+     * @return int the exit code (0 = success)
+     *
+     * @throws CommandTimedOutException when it runs longer than $timeout seconds
+     * @throws SshException on a lost connection
+     */
+    public function stream(string $command, int $timeout, \Closure $onOutput): int;
 
     public function disconnect(): void;
 }

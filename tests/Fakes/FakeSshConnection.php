@@ -3,6 +3,7 @@
 namespace Tests\Fakes;
 
 use App\Services\Ssh\CommandResult;
+use App\Services\Ssh\CommandTimedOutException;
 use App\Services\Ssh\HostKey;
 use App\Services\Ssh\ServerUnreachableException;
 use App\Services\Ssh\SshConnection;
@@ -52,6 +53,46 @@ class FakeSshConnection implements SshConnection
         $this->commands[] = $command;
 
         return $this->results[$command] ?? new CommandResult("Ubuntu 24.04.1 LTS\n", 0);
+    }
+
+    /** What stream() "prints", chunk by chunk. */
+    public array $streamChunks = ["hello\n"];
+
+    public int $streamExitCode = 0;
+
+    public bool $streamTimesOut = false;
+
+    /** If set, the fake stops early when $onOutput returns true (cancel) and records it. */
+    public bool $cancelled = false;
+
+    public function stream(string $command, int $timeout, \Closure $onOutput): int
+    {
+        $this->commands[] = $command;
+
+        foreach ($this->streamChunks as $chunk) {
+            if ($onOutput($chunk) === true) {
+                $this->cancelled = true;
+
+                return -1;
+            }
+        }
+
+        if ($this->streamTimesOut) {
+            throw new CommandTimedOutException("The command was still running after {$timeout}s and was stopped.");
+        }
+
+        return $this->streamExitCode;
+    }
+
+    /** The scripts sent with RemoteScript::command(), decoded back to plain text. */
+    public function decodedScripts(): array
+    {
+        return array_values(array_filter(array_map(
+            fn (string $command) => preg_match("/^printf '%s' '([A-Za-z0-9+\/=]*)' \| base64 -d \| bash -s$/", $command, $m)
+                ? base64_decode($m[1])
+                : null,
+            $this->commands,
+        )));
     }
 
     public function disconnect(): void
