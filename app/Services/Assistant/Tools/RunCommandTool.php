@@ -68,6 +68,13 @@ final class RunCommandTool implements RunsAsTask
             : null;
     }
 
+    public function summary(array $input, User $user): string
+    {
+        $server = is_numeric($input['server_id'] ?? null) ? $this->server($input, $user) : null;
+
+        return $server ? "Run a command on {$server->name} as {$server->ssh_user}" : 'Run a command';
+    }
+
     public function createTask(ToolCall $call, User $approver): Task
     {
         $input = $call->input;

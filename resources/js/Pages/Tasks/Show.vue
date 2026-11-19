@@ -6,6 +6,7 @@ import StatusBadge from '../../Components/StatusBadge.vue';
 const props = defineProps({
     server: { type: Object, required: true }, // { id, name }
     task: { type: Object, required: true },   // TaskResource + script
+    assistant: { type: Object, default: null }, // { url, title } when Claude asked for this task
 });
 
 // Local copies: the log loop updates these, without reloading the Inertia page.
@@ -95,6 +96,17 @@ onBeforeUnmount(() => {
             <span :class="exitCode === 0 ? 'text-green-400' : 'text-red-400'">{{ exitCode }}</span>
         </template>
     </p>
+
+    <!-- Back to the conversation where Claude asked for this command (and you approved it). -->
+    <Link
+        v-if="assistant"
+        :href="assistant.url"
+        class="mt-3 flex w-fit max-w-full items-center gap-1.5 rounded-md border border-violet-900/60 bg-violet-950/30 px-2.5 py-1 text-xs text-violet-300 hover:border-violet-700 hover:text-violet-200"
+    >
+        <span class="shrink-0">Requested by the assistant in</span>
+        <span class="truncate font-medium">{{ assistant.title }}</span>
+        <span class="shrink-0">→</span>
+    </Link>
 
     <button class="mt-4 text-sm text-zinc-400 hover:text-white" @click="showScript = !showScript">
         {{ showScript ? '▾' : '▸' }} Script

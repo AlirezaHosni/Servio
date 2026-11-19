@@ -1,12 +1,15 @@
 <?php
 
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\ConversationController;
+use App\Http\Controllers\ConversationMessageController;
 use App\Http\Controllers\ServerConnectionTestController;
 use App\Http\Controllers\ServerController;
 use App\Http\Controllers\ServerHostKeyController;
 use App\Http\Controllers\ServerTaskController;
 use App\Http\Controllers\SshKeyController;
 use App\Http\Controllers\TaskOutputController;
+use App\Http\Controllers\ToolCallDecisionController;
 use Illuminate\Support\Facades\Route;
 
 // Only for visitors who are NOT logged in (logged-in users get redirected to /dashboard).
@@ -41,6 +44,19 @@ Route::middleware('auth')->group(function () {
     });
 
     Route::resource('ssh-keys', SshKeyController::class)->only(['index', 'store', 'destroy']);
+
+    // The assistant. {conversation} uses the `assistant` URL name, so the resource
+    // parameter is renamed: /assistant/{conversation}, not /assistant/{assistant}.
+    Route::resource('assistant', ConversationController::class)
+        ->only(['index', 'store', 'show', 'destroy'])
+        ->parameters(['assistant' => 'conversation']);
+    Route::post('/assistant/{conversation}/messages', ConversationMessageController::class)->name('assistant.messages.store');
+
+    // {toolCall} is looked up through $conversation->toolCalls(): a call from another chat is a 404.
+    Route::scopeBindings()->group(function () {
+        Route::post('/assistant/{conversation}/tool-calls/{toolCall}/approve', [ToolCallDecisionController::class, 'approve'])->name('assistant.tool-calls.approve');
+        Route::post('/assistant/{conversation}/tool-calls/{toolCall}/reject', [ToolCallDecisionController::class, 'reject'])->name('assistant.tool-calls.reject');
+    });
 
     Route::post('/logout', [LoginController::class, 'destroy'])->name('logout');
 });

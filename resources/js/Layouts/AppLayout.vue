@@ -11,6 +11,7 @@ const nav = [
     { label: 'Dashboard', href: '/dashboard' },
     { label: 'Servers', href: '/servers' },
     { label: 'SSH Keys', href: '/ssh-keys' },
+    { label: 'Assistant', href: '/assistant' },
 ];
 
 // Inertia v3 flash data: set in PHP with Inertia::flash('success', '...'),

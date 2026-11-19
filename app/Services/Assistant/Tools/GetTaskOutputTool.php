@@ -46,6 +46,11 @@ final class GetTaskOutputTool implements RunsImmediately
             : null;
     }
 
+    public function summary(array $input, User $user): string
+    {
+        return is_numeric($input['task_id'] ?? null) ? "Read the output of task #{$input['task_id']}" : 'Read a task\'s output';
+    }
+
     public function run(array $input, User $user): ToolResult
     {
         return new ToolResult(TaskSummary::for($this->findForUser((int) $input['task_id'], $user)));

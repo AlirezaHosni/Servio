@@ -12,6 +12,42 @@
 }
 
 /*
+ * Claude's answers (Components/Markdown.vue). Tailwind removes all default spacing and list
+ * styles, so rendered Markdown needs a few rules back. Small and scoped to .markdown.
+ */
+.markdown {
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+
+    & > * + * { margin-top: 0.75em; }
+    & h1, & h2, & h3 { font-weight: 600; margin-top: 1.1em; }
+    & h1 { font-size: 1.15em; }
+    & h2 { font-size: 1.08em; }
+    & ul { list-style: disc; padding-left: 1.4em; }
+    & ol { list-style: decimal; padding-left: 1.4em; }
+    & li + li { margin-top: 0.25em; }
+    & a { color: var(--color-green-400); text-decoration: underline; }
+    & strong { color: var(--color-white); font-weight: 600; }
+    & :not(pre) > code {
+        background: var(--color-zinc-800);
+        border-radius: 0.25rem;
+        padding: 0.1em 0.35em;
+        font-size: 0.9em;
+    }
+    & pre {
+        background: var(--color-zinc-950);
+        border: 1px solid var(--color-zinc-800);
+        border-radius: 0.5rem;
+        padding: 0.75em 1em;
+        overflow-x: auto;
+        font-size: 0.85em;
+    }
+    & table { border-collapse: collapse; font-size: 0.9em; }
+    & th, & td { border: 1px solid var(--color-zinc-800); padding: 0.3em 0.6em; text-align: left; }
+    & blockquote { border-left: 3px solid var(--color-zinc-700); padding-left: 0.8em; color: var(--color-zinc-400); }
+}
+
+/*
  * Dark scrollbars everywhere (textareas, the task log, modals, the page itself).
  *
  * color-scheme: dark tells the browser the page is dark, so its OWN built-in parts

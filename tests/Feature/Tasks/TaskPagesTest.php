@@ -5,8 +5,10 @@ namespace Tests\Feature\Tasks;
 use App\Enums\TaskStatus;
 use App\Http\Controllers\TaskOutputController;
 use App\Jobs\RunTask;
+use App\Models\Conversation;
 use App\Models\Server;
 use App\Models\Task;
+use App\Models\ToolCall;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -79,6 +81,49 @@ class TaskPagesTest extends TestCase
                 ->where('task.script', 'uptime')
                 ->missing('task.output')
             );
+    }
+
+    /** A tool call in $conversation that started $task (what ToolApprovals does on approve). */
+    private function startedByAssistant(Task $task, Conversation $conversation): ToolCall
+    {
+        $call = new ToolCall(['tool_use_id' => 'toolu_'.$task->id, 'name' => 'run_command', 'input' => ['script' => $task->script]]);
+        $call->conversation()->associate($conversation);
+        $call->message()->associate($conversation->messages()->create(['role' => 'assistant', 'content' => [['type' => 'text', 'text' => 'Checking.']]]));
+        $call->task()->associate($task);
+        $call->save();
+
+        return $call;
+    }
+
+    public function test_a_task_started_by_the_assistant_links_to_its_chat(): void
+    {
+        $task = Task::factory()->create();
+        $conversation = Conversation::factory()->create(['user_id' => $task->server->user_id, 'title' => 'Is the disk full?']);
+        $this->startedByAssistant($task, $conversation);
+
+        $this->actingAs($task->server->user)->get("/servers/{$task->server_id}/tasks/{$task->id}")
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('assistant.url', "/assistant/{$conversation->id}")
+                ->where('assistant.title', 'Is the disk full?'));
+    }
+
+    public function test_a_task_from_the_run_command_box_has_no_chat_link(): void
+    {
+        $task = Task::factory()->create();
+
+        $this->actingAs($task->server->user)->get("/servers/{$task->server_id}/tasks/{$task->id}")
+            ->assertInertia(fn (Assert $page) => $page->where('assistant', null));
+    }
+
+    public function test_no_link_to_a_chat_i_cannot_open(): void
+    {
+        // My server's task, but the chat belongs to someone else: no link, and no title leaked.
+        $task = Task::factory()->create();
+        $this->startedByAssistant($task, Conversation::factory()->create(['title' => 'Someone else’s chat']));
+
+        $this->actingAs($task->server->user)->get("/servers/{$task->server_id}/tasks/{$task->id}")
+            ->assertInertia(fn (Assert $page) => $page->where('assistant', null))
+            ->assertDontSee('Someone else’s chat');
     }
 
     public function test_server_page_lists_tasks_without_scripts(): void

@@ -33,4 +33,13 @@ interface Tool
      * @param  array<string, mixed>  $input
      */
     public function validate(array $input, User $user): ?string;
+
+    /**
+     * One readable line for the chat and the approval card: "Run a command on test".
+     * Specific tools (later: "Change PHP on example.com to 8.3") make approving easier
+     * than reading a script.
+     *
+     * @param  array<string, mixed>  $input  may be invalid: never throw
+     */
+    public function summary(array $input, User $user): string;
 }

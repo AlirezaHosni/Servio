@@ -7,6 +7,7 @@ use Database\Factories\TaskFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * One script run on one server: what ran, what it printed, and how it ended.
@@ -46,6 +47,15 @@ class Task extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * The assistant's tool call that started this task, if any (tool_calls.task_id).
+     * Tasks from the "Run command" box or (later) UI buttons have none.
+     */
+    public function toolCall(): HasOne
+    {
+        return $this->hasOne(ToolCall::class);
     }
 
     /**

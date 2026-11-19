@@ -29,6 +29,11 @@ final class ListServersTool implements RunsImmediately
         return null;
     }
 
+    public function summary(array $input, User $user): string
+    {
+        return 'List your servers';
+    }
+
     public function run(array $input, User $user): ToolResult
     {
         // Only what Claude needs. Deliberately NOT the IP address or key names: everything we

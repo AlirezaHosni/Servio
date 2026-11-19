@@ -33,12 +33,38 @@ class ServerTaskController extends Controller
     {
         Gate::authorize('view', $server);
 
+        $task->load(['user', 'toolCall.conversation:id,user_id,title']);
+
         return Inertia::render('Tasks/Show', [
             'server' => $server->only('id', 'name'),
             'task' => [
-                ...TaskResource::make($task->load('user'))->resolve(),
+                ...TaskResource::make($task)->resolve(),
                 'script' => $task->script, // only here, for the server's owner
             ],
+            'assistant' => $this->assistantLink($task),
         ]);
+    }
+
+    /**
+     * "Started by the assistant in <chat>", when Claude asked for this task.
+     *
+     * Checked with the conversation's own policy, not just the server's: seeing a server's
+     * tasks must not hand out links (or titles) of chats you can't open. Today the owners
+     * are the same person; this keeps it right if servers are ever shared.
+     *
+     * @return array{url: string, title: string}|null
+     */
+    private function assistantLink(Task $task): ?array
+    {
+        $conversation = $task->toolCall?->conversation;
+
+        if (! $conversation || Gate::denies('view', $conversation)) {
+            return null;
+        }
+
+        return [
+            'url' => "/assistant/{$conversation->id}",
+            'title' => $conversation->title ?: 'New conversation',
+        ];
     }
 }
