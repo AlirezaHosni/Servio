@@ -22,6 +22,18 @@ final class TaskRunner
 
     public function run(Server $server, string $name, string $script, ?User $user = null, int $timeout = 600): Task
     {
+        return $this->start($this->create($server, $name, $script, $user, $timeout));
+    }
+
+    /**
+     * Record the task WITHOUT queueing it yet.
+     *
+     * For callers that must link something to the task before it can possibly run: the
+     * assistant saves "tool call #5 → task #12" first, then start()s it. Otherwise a fast
+     * command could finish before the link exists, and nobody would know whom to tell.
+     */
+    public function create(Server $server, string $name, string $script, ?User $user = null, int $timeout = 600): Task
+    {
         $task = new Task([
             'name' => $name,
             'script' => $script,
@@ -31,6 +43,11 @@ final class TaskRunner
         $task->user()->associate($user);
         $task->save();
 
+        return $task;
+    }
+
+    public function start(Task $task): Task
+    {
         RunTask::dispatch($task);
 
         return $task;

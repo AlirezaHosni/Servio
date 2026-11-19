@@ -102,4 +102,23 @@ class Task extends Model
 
         return ['bytes' => (string) $row?->bytes, 'total' => (int) $row?->total];
     }
+
+    /**
+     * The LAST $maxBytes of the output (where errors usually are), as valid UTF-8.
+     *
+     * @return array{text: string, total: int} total = full output size in bytes
+     */
+    public function outputTail(int $maxBytes): array
+    {
+        $total = $this->outputSlice(0, 0)['total'];
+        $bytes = $this->outputSlice(max(0, $total - $maxBytes), $maxBytes)['bytes'];
+
+        // The cut may land inside a character: skip its leftover continuation bytes (10xxxxxx).
+        $skip = 0;
+        while ($skip < min(3, strlen($bytes)) && (ord($bytes[$skip]) & 0b1100_0000) === 0b1000_0000) {
+            $skip++;
+        }
+
+        return ['text' => mb_scrub(substr($bytes, $skip), 'UTF-8'), 'total' => $total];
+    }
 }

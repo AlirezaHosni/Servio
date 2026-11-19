@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Enums\TaskStatus;
+use App\Events\TaskFinished;
 use App\Models\Task;
 use App\Services\Ssh\CommandTimedOutException;
 use App\Services\Ssh\RemoteScript;
@@ -97,5 +98,8 @@ class RunTask implements ShouldQueue
             'exit_code' => $exitCode,
             'finished_at' => now(),
         ])->save();
+
+        // Announce it AFTER the final status is saved: listeners read the finished task.
+        TaskFinished::dispatch($this->task);
     }
 }
