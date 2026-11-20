@@ -8,20 +8,31 @@ import { confirmAction } from '../../confirm.js';
 const props = defineProps({
     server: { type: Object, required: true },
     tasks: { type: Array, required: true }, // the 10 latest (TaskResource: no script/output)
+    sites: { type: Array, required: true }, // SiteResource
     phpVersions: { type: Array, required: true }, // ProvisionServer::PHP_VERSIONS
     defaultPhpVersion: { type: String, required: true },
     ubuntuVersions: { type: Array, required: true }, // ProvisionServer::UBUNTU_VERSIONS
 });
 
-// Poll every 2s, but ONLY while something is in progress (a connection test, a task or a
-// provisioning run), and ask for just `server` + `tasks` (a partial reload).
-const { start, stop } = usePoll(2000, { only: ['server', 'tasks'] }, { autoStart: false });
+// Poll every 2s, but ONLY while something is in progress (a connection test, a task, a
+// provisioning run or a site being created/deleted), and ask only for what can change.
+const { start, stop } = usePoll(2000, { only: ['server', 'tasks', 'sites'] }, { autoStart: false });
 
 const provision = computed(() => props.server.provision);
 
 const somethingRunning = computed(
-    () => props.server.is_busy || provision.value.status === 'provisioning' || props.tasks.some((t) => t.is_active),
+    () =>
+        props.server.is_busy ||
+        provision.value.status === 'provisioning' ||
+        props.tasks.some((t) => t.is_active) ||
+        props.sites.some((s) => s.is_busy),
 );
+
+// --- Sites -------------------------------------------------------------------------------
+const siteForm = useForm({ domain: '', web_directory: 'public' });
+
+// Success redirects to the new site's page.
+const addSite = () => siteForm.post(`/servers/${props.server.id}/sites`, { preserveScroll: true });
 
 // --- Provisioning ------------------------------------------------------------------------
 // Re-running is safe (the recipe checks before it changes anything), so it keeps the version
@@ -244,6 +255,68 @@ const destroy = async () => {
                 <code class="font-mono">{{ server.ssh_user }}</code>).
             </p>
         </div>
+    </section>
+
+    <!-- Sites (step 4, part B) -->
+    <section class="mt-10">
+        <h2 class="text-lg font-semibold">Sites</h2>
+
+        <ul v-if="sites.length" class="mt-3 divide-y divide-zinc-800 rounded-xl border border-zinc-800">
+            <li v-for="site in sites" :key="site.id">
+                <Link :href="`/servers/${server.id}/sites/${site.id}`" class="flex items-center gap-4 px-4 py-3 hover:bg-zinc-900">
+                    <div class="min-w-0 flex-1">
+                        <p class="truncate font-medium">{{ site.domain }}</p>
+                        <p class="truncate text-xs text-zinc-500">PHP {{ site.php_version }} · {{ site.web_root }}</p>
+                    </div>
+                    <StatusBadge :status="site.status" />
+                </Link>
+            </li>
+        </ul>
+
+        <form
+            v-if="provision.status === 'provisioned'"
+            class="mt-3 rounded-xl border border-zinc-800 p-5"
+            @submit.prevent="addSite"
+        >
+            <p class="text-sm font-medium">Add a site</p>
+            <div class="mt-3 grid gap-3 sm:grid-cols-[1fr_12rem_auto] sm:items-start">
+                <div>
+                    <label for="site-domain" class="mb-1 block text-xs text-zinc-500">Domain</label>
+                    <input
+                        id="site-domain"
+                        v-model="siteForm.domain"
+                        placeholder="example.com"
+                        autocapitalize="off"
+                        spellcheck="false"
+                        class="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm outline-none focus:border-green-500"
+                    />
+                    <p v-if="siteForm.errors.domain" class="mt-1 text-sm text-red-400">{{ siteForm.errors.domain }}</p>
+                </div>
+                <div>
+                    <label for="site-web-dir" class="mb-1 block text-xs text-zinc-500">Web directory</label>
+                    <input
+                        id="site-web-dir"
+                        v-model="siteForm.web_directory"
+                        spellcheck="false"
+                        class="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm outline-none focus:border-green-500"
+                    />
+                    <p v-if="siteForm.errors.web_directory" class="mt-1 text-sm text-red-400">{{ siteForm.errors.web_directory }}</p>
+                </div>
+                <button
+                    type="submit"
+                    :disabled="siteForm.processing || !siteForm.domain.trim()"
+                    class="rounded-md bg-green-600 px-4 py-2 text-sm font-medium whitespace-nowrap text-white hover:bg-green-500 disabled:opacity-50 sm:mt-5"
+                >
+                    Create site
+                </button>
+            </div>
+            <p class="mt-3 text-xs text-zinc-500">
+                Creates <code class="font-mono">/home/servio/&lt;domain&gt;</code> with a placeholder page and an nginx config serving the web
+                directory (Laravel: <code class="font-mono">public</code>) with PHP {{ provision.php_version }}.
+            </p>
+        </form>
+
+        <p v-else class="mt-3 text-sm text-zinc-500">Provision this server first: sites need nginx and PHP.</p>
     </section>
 
     <!-- Run command -->

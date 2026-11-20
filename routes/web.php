@@ -7,6 +7,7 @@ use App\Http\Controllers\ServerConnectionTestController;
 use App\Http\Controllers\ServerController;
 use App\Http\Controllers\ServerHostKeyController;
 use App\Http\Controllers\ServerProvisionController;
+use App\Http\Controllers\ServerSiteController;
 use App\Http\Controllers\ServerTaskController;
 use App\Http\Controllers\SshKeyController;
 use App\Http\Controllers\TaskOutputController;
@@ -43,6 +44,12 @@ Route::middleware('auth')->group(function () {
         Route::post('/servers/{server}/tasks', [ServerTaskController::class, 'store'])->name('servers.tasks.store');
         Route::get('/servers/{server}/tasks/{task}', [ServerTaskController::class, 'show'])->name('servers.tasks.show');
         Route::get('/servers/{server}/tasks/{taskId}/output', TaskOutputController::class)->whereNumber('taskId')->name('servers.tasks.output');
+
+        // Sites (step 4, part B). {site} is looked up through {server} too.
+        Route::post('/servers/{server}/sites', [ServerSiteController::class, 'store'])->name('servers.sites.store');
+        Route::get('/servers/{server}/sites/{site}', [ServerSiteController::class, 'show'])->name('servers.sites.show');
+        Route::post('/servers/{server}/sites/{site}/install', [ServerSiteController::class, 'install'])->name('servers.sites.install');
+        Route::delete('/servers/{server}/sites/{site}', [ServerSiteController::class, 'destroy'])->name('servers.sites.destroy');
     });
 
     Route::resource('ssh-keys', SshKeyController::class)->only(['index', 'store', 'destroy']);

@@ -18,13 +18,17 @@ const confirmButton = ref(null);
 const options = computed(() => confirmState.options);
 const danger = computed(() => options.value.tone === 'danger');
 
+const textInput = ref(null);
+const textMatches = computed(() => !options.value.requireText || confirmState.typed === options.value.requireText);
+
 watch(
     () => confirmState.open,
     async (open) => {
         if (open && !dialog.value.open) {
             dialog.value.showModal();
             await nextTick();
-            (danger.value ? cancelButton : confirmButton).value?.focus();
+            // Typed confirmation: start in the text field. Otherwise the safe button.
+            (options.value.requireText ? textInput : danger.value ? cancelButton : confirmButton).value?.focus();
         } else if (!open && dialog.value.open) {
             dialog.value.close();
         }
@@ -84,6 +88,21 @@ const onBackdropClick = (event) => {
                 >
                     {{ options.warning }}
                 </p>
+
+                <!-- Typed confirmation for actions that can't be undone -->
+                <label v-if="options.requireText" class="mt-4 block text-sm text-zinc-400">
+                    Type <code class="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-zinc-100 select-all">{{ options.requireText }}</code> to confirm
+                    <input
+                        ref="textInput"
+                        v-model="confirmState.typed"
+                        type="text"
+                        autocomplete="off"
+                        autocapitalize="off"
+                        spellcheck="false"
+                        class="mt-2 w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm text-zinc-100 outline-none focus:border-red-500"
+                        @keydown.enter.prevent="answerConfirm(true)"
+                    />
+                </label>
             </div>
         </div>
 
@@ -99,7 +118,8 @@ const onBackdropClick = (event) => {
             <button
                 ref="confirmButton"
                 type="button"
-                class="rounded-md px-4 py-2 text-sm font-medium whitespace-nowrap text-white"
+                :disabled="!textMatches"
+                class="rounded-md px-4 py-2 text-sm font-medium whitespace-nowrap text-white disabled:cursor-not-allowed disabled:opacity-40"
                 :class="danger ? 'bg-red-600 hover:bg-red-500' : 'bg-green-600 hover:bg-green-500'"
                 @click="answerConfirm(true)"
             >

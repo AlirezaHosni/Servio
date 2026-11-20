@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\ServerStatus;
 use App\Http\Requests\StoreServerRequest;
 use App\Http\Resources\ServerResource;
+use App\Http\Resources\SiteResource;
 use App\Http\Resources\TaskResource;
 use App\Jobs\TestServerConnection;
 use App\Models\Server;
@@ -56,6 +57,7 @@ class ServerController extends Controller
             'phpVersions' => ProvisionServer::PHP_VERSIONS,
             'defaultPhpVersion' => ProvisionServer::DEFAULT_PHP_VERSION,
             'ubuntuVersions' => ProvisionServer::UBUNTU_VERSIONS,
+            'sites' => fn () => SiteResource::collection($server->sites()->orderBy('domain')->get())->resolve(),
             // The 10 latest tasks. A closure, so a poll asking only for `server` skips this query.
             'tasks' => fn () => TaskResource::collection(
                 $server->tasks()->with('user')->latest()->limit(10)->get()

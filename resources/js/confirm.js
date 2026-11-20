@@ -19,10 +19,14 @@ import { reactive } from 'vue';
  *   confirmLabel  the button text                    'Remove server'   (default 'Confirm')
  *   cancelLabel   default 'Cancel'
  *   tone          'primary' (green) | 'danger' (red; Cancel gets the focus)
+ *   requireText   a word the user must type before the confirm button works, e.g. the
+ *                 domain of a site being deleted. The promise then resolves to the TYPED
+ *                 text (send it to the server, which checks it again) instead of `true`.
  */
 export const confirmState = reactive({
     open: false,
     options: {},
+    typed: '', // what the user typed, when options.requireText is set
     resolve: null,
 });
 
@@ -32,6 +36,7 @@ export function confirmAction(options) {
 
     return new Promise((resolve) => {
         confirmState.options = { confirmLabel: 'Confirm', cancelLabel: 'Cancel', tone: 'primary', ...options };
+        confirmState.typed = '';
         confirmState.resolve = resolve;
         confirmState.open = true;
     });
@@ -39,9 +44,12 @@ export function confirmAction(options) {
 
 /** Called by ConfirmDialog with the answer. */
 export function answerConfirm(confirmed) {
-    const resolve = confirmState.resolve;
+    const { resolve, options, typed } = confirmState;
+
+    // With requireText, "yes" only counts if the text matches exactly.
+    if (confirmed && options.requireText && typed !== options.requireText) return;
 
     confirmState.open = false;
     confirmState.resolve = null;
-    resolve?.(confirmed);
+    resolve?.(confirmed ? (options.requireText ? typed : true) : false);
 }
