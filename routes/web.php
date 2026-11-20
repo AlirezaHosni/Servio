@@ -6,6 +6,7 @@ use App\Http\Controllers\ConversationMessageController;
 use App\Http\Controllers\ServerConnectionTestController;
 use App\Http\Controllers\ServerController;
 use App\Http\Controllers\ServerHostKeyController;
+use App\Http\Controllers\ServerProvisionController;
 use App\Http\Controllers\ServerTaskController;
 use App\Http\Controllers\SshKeyController;
 use App\Http\Controllers\TaskOutputController;
@@ -31,6 +32,7 @@ Route::middleware('auth')->group(function () {
     // No `create` route: the "Add server" form is a modal on the index page.
     Route::resource('servers', ServerController::class)->only(['index', 'store', 'show', 'destroy']);
     Route::post('/servers/{server}/connection-test', ServerConnectionTestController::class)->name('servers.connection-test');
+    Route::post('/servers/{server}/provision', ServerProvisionController::class)->name('servers.provision');
     // DELETE: we're removing something (the pinned key), like `ssh-keygen -R`.
     Route::delete('/servers/{server}/host-key', [ServerHostKeyController::class, 'destroy'])->name('servers.host-key.destroy');
 

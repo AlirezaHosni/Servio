@@ -6,6 +6,7 @@ use App\Jobs\RunTask;
 use App\Models\Server;
 use App\Models\Task;
 use App\Models\User;
+use App\Recipes\Recipe;
 
 /**
  * The ONE entry point for running something on a server:
@@ -44,6 +45,18 @@ final class TaskRunner
         $task->save();
 
         return $task;
+    }
+
+    /** Run a recipe: its name, script and timeout become the task. */
+    public function runRecipe(Server $server, Recipe $recipe, ?User $user = null): Task
+    {
+        return $this->start($this->createFromRecipe($server, $recipe, $user));
+    }
+
+    /** create() for a recipe: record it, link it, THEN start() it. */
+    public function createFromRecipe(Server $server, Recipe $recipe, ?User $user = null): Task
+    {
+        return $this->create($server, $recipe->name(), $recipe->script(), $user, $recipe->timeout());
     }
 
     public function start(Task $task): Task

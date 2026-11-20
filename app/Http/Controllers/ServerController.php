@@ -8,6 +8,7 @@ use App\Http\Resources\ServerResource;
 use App\Http\Resources\TaskResource;
 use App\Jobs\TestServerConnection;
 use App\Models\Server;
+use App\Recipes\ProvisionServer;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -51,6 +52,9 @@ class ServerController extends Controller
 
         return Inertia::render('Servers/Show', [
             'server' => ServerResource::make($server->load('sshKey'))->resolve(),
+            // For the Provision card's PHP version picker.
+            'phpVersions' => ProvisionServer::PHP_VERSIONS,
+            'defaultPhpVersion' => ProvisionServer::DEFAULT_PHP_VERSION,
             // The 10 latest tasks. A closure, so a poll asking only for `server` skips this query.
             'tasks' => fn () => TaskResource::collection(
                 $server->tasks()->with('user')->latest()->limit(10)->get()

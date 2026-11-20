@@ -2,7 +2,8 @@
 // Used for server statuses (new/connecting/connected/failed), task statuses
 // (pending/running/finished/failed/timed_out), conversation statuses
 // (idle/thinking/awaiting_approval/failed) and tool call statuses
-// (pending_approval/approved/rejected/running/completed/failed).
+// (pending_approval/approved/rejected/running/completed/failed) and provisioning
+// statuses (provisioning/provisioned/failed).
 defineProps({
     status: { type: String, required: true },
 });
@@ -20,12 +21,14 @@ const styles = {
     connected: 'bg-green-500/15 text-green-400',
     finished: 'bg-green-500/15 text-green-400',
     completed: 'bg-green-500/15 text-green-400',
+    provisioning: 'bg-amber-500/15 text-amber-300',
+    provisioned: 'bg-green-500/15 text-green-400',
     failed: 'bg-red-500/15 text-red-400',
     rejected: 'bg-red-500/15 text-red-400',
     timed_out: 'bg-orange-500/15 text-orange-300',
 };
 
-const busy = ['connecting', 'running', 'pending', 'thinking', 'approved', 'awaiting_approval', 'pending_approval'];
+const busy = ['connecting', 'running', 'pending', 'thinking', 'approved', 'awaiting_approval', 'pending_approval', 'provisioning'];
 </script>
 
 <template>

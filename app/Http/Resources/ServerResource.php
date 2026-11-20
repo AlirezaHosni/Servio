@@ -29,6 +29,12 @@ class ServerResource extends JsonResource
             'host_key_fingerprint' => $this->host_key_fingerprint,
             'last_error' => $this->last_error,
             'last_connected_at' => $this->last_connected_at?->diffForHumans(),
+            'provision' => [
+                'status' => $this->provision_status?->value, // null = never provisioned
+                'php_version' => $this->php_version,
+                'provisioned_at' => $this->provisioned_at?->diffForHumans(),
+                'task_id' => $this->provision_task_id,
+            ],
             // whenLoaded: only included if the controller eager-loaded it (avoids N+1 queries).
             'ssh_key' => $this->whenLoaded('sshKey', fn () => [
                 'id' => $this->sshKey->id,

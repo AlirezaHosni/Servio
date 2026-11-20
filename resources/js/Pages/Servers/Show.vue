@@ -6,13 +6,48 @@ import StatusBadge from '../../Components/StatusBadge.vue';
 const props = defineProps({
     server: { type: Object, required: true },
     tasks: { type: Array, required: true }, // the 10 latest (TaskResource: no script/output)
+    phpVersions: { type: Array, required: true }, // ProvisionServer::PHP_VERSIONS
+    defaultPhpVersion: { type: String, required: true },
 });
 
-// Poll every 2s, but ONLY while something is in progress (a connection test or a task),
-// and ask for just `server` + `tasks` (a partial reload: shared props aren't recomputed).
+// Poll every 2s, but ONLY while something is in progress (a connection test, a task or a
+// provisioning run), and ask for just `server` + `tasks` (a partial reload).
 const { start, stop } = usePoll(2000, { only: ['server', 'tasks'] }, { autoStart: false });
 
-const somethingRunning = computed(() => props.server.is_busy || props.tasks.some((t) => t.is_active));
+const provision = computed(() => props.server.provision);
+
+const somethingRunning = computed(
+    () => props.server.is_busy || provision.value.status === 'provisioning' || props.tasks.some((t) => t.is_active),
+);
+
+// --- Provisioning ------------------------------------------------------------------------
+// Re-running is safe (the recipe checks before it changes anything), so it keeps the version
+// already installed: switching versions on a provisioned server is step 6's job.
+const provisionForm = useForm({ php_version: provision.value.php_version ?? props.defaultPhpVersion });
+
+// Provisioning installs packages, so the recipe refuses to run as anyone but root.
+const canProvision = computed(
+    () => props.server.status === 'connected' && props.server.ssh_user === 'root' && provision.value.status !== 'provisioning',
+);
+
+const provisionServer = () => {
+    const again = provision.value.status !== null;
+    const ok = confirm(
+        again
+            ? `Run provisioning again on "${props.server.name}"? It's safe: steps that are already done are skipped.`
+            : `Provision "${props.server.name}" with PHP ${provisionForm.php_version}?\n\n` +
+                  'This installs nginx, PHP-FPM, Composer and git, creates the "servio" user, and turns on the ' +
+                  `firewall (only SSH port ${props.server.ssh_port}, 80 and 443 stay open).\n\n` +
+                  'Use a fresh Ubuntu server: anything else listening on other ports will be blocked.',
+    );
+
+    // Success redirects to the task page, where the live log is.
+    if (ok) provisionForm.post(`/servers/${props.server.id}/provision`);
+};
+
+const provisionLogUrl = computed(() =>
+    provision.value.task_id ? `/servers/${props.server.id}/tasks/${provision.value.task_id}` : null,
+);
 
 watch(somethingRunning, (busy) => (busy ? start() : stop()), { immediate: true });
 
@@ -114,6 +149,63 @@ const destroy = () => {
             </button>
         </div>
     </dl>
+
+    <!-- Provisioning: install what sites need (step 4, part A) -->
+    <section class="mt-10">
+        <div class="flex flex-wrap items-center gap-3">
+            <h2 class="text-lg font-semibold">Provisioning</h2>
+            <StatusBadge v-if="provision.status" :status="provision.status" />
+        </div>
+
+        <div class="mt-3 rounded-xl border border-zinc-800 p-5 text-sm">
+            <p v-if="provision.status === 'provisioned'" class="text-zinc-300">
+                Ready for sites: nginx, PHP {{ provision.php_version }}, Composer and git, provisioned {{ provision.provisioned_at }}.
+            </p>
+            <p v-else-if="provision.status === 'provisioning'" class="text-amber-200">
+                Installing PHP {{ provision.php_version }} and the rest… This takes a few minutes.
+            </p>
+            <p v-else-if="provision.status === 'failed'" class="text-red-300">
+                The last run failed. Read the log to see which step stopped, fix the cause, and run it again.
+            </p>
+            <p v-else class="text-zinc-400">
+                Installs nginx, PHP-FPM, Composer and git, creates the <code class="font-mono">servio</code> user that will own your
+                sites, and turns on the firewall (SSH port {{ server.ssh_port }}, 80 and 443 stay open). For a fresh Ubuntu server.
+            </p>
+
+            <div class="mt-4 flex flex-wrap items-center gap-3">
+                <!-- The version is chosen once; re-runs keep it (changing PHP comes in step 6). -->
+                <select
+                    v-if="provision.status === null"
+                    v-model="provisionForm.php_version"
+                    class="rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm outline-none focus:border-green-500"
+                >
+                    <option v-for="version in phpVersions" :key="version" :value="version">PHP {{ version }}</option>
+                </select>
+
+                <button
+                    :disabled="!canProvision || provisionForm.processing"
+                    class="shrink-0 rounded-md px-4 py-2 text-sm font-medium whitespace-nowrap disabled:opacity-50"
+                    :class="provision.status === null ? 'bg-green-600 text-white hover:bg-green-500' : 'border border-zinc-700 hover:bg-zinc-800'"
+                    @click="provisionServer"
+                >
+                    {{ provision.status === null ? 'Provision server' : provision.status === 'provisioning' ? 'Provisioning…' : 'Run again' }}
+                </button>
+
+                <Link v-if="provisionLogUrl" :href="provisionLogUrl" class="text-green-400 hover:underline">
+                    {{ provision.status === 'provisioning' ? 'Open the live log →' : 'Last log →' }}
+                </Link>
+            </div>
+
+            <p v-if="provisionForm.errors.php_version" class="mt-2 text-red-400">{{ provisionForm.errors.php_version }}</p>
+            <p v-if="server.status !== 'connected'" class="mt-3 text-xs text-zinc-500">
+                Test the connection first: provisioning needs a working, trusted SSH connection.
+            </p>
+            <p v-else-if="server.ssh_user !== 'root'" class="mt-3 text-xs text-amber-300/90">
+                Provisioning installs packages, so it must connect as <code class="font-mono">root</code> (this server uses
+                <code class="font-mono">{{ server.ssh_user }}</code>).
+            </p>
+        </div>
+    </section>
 
     <!-- Run command -->
     <section class="mt-10">

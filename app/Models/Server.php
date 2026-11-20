@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\ProvisionStatus;
 use App\Enums\ServerStatus;
 use Database\Factories\ServerFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -32,9 +33,17 @@ class Server extends Model
     {
         return [
             'status' => ServerStatus::class,  // string column ↔ enum
+            'provision_status' => ProvisionStatus::class,
             'ssh_port' => 'integer',
             'last_connected_at' => 'datetime',
+            'provisioned_at' => 'datetime',
         ];
+    }
+
+    /** The latest provisioning run (its log is the task's output). */
+    public function provisionTask(): BelongsTo
+    {
+        return $this->belongsTo(Task::class, 'provision_task_id');
     }
 
     public function user(): BelongsTo
