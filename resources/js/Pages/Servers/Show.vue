@@ -8,6 +8,7 @@ const props = defineProps({
     tasks: { type: Array, required: true }, // the 10 latest (TaskResource: no script/output)
     phpVersions: { type: Array, required: true }, // ProvisionServer::PHP_VERSIONS
     defaultPhpVersion: { type: String, required: true },
+    ubuntuVersions: { type: Array, required: true }, // ProvisionServer::UBUNTU_VERSIONS
 });
 
 // Poll every 2s, but ONLY while something is in progress (a connection test, a task or a
@@ -25,9 +26,14 @@ const somethingRunning = computed(
 // already installed: switching versions on a provisioned server is step 6's job.
 const provisionForm = useForm({ php_version: provision.value.php_version ?? props.defaultPhpVersion });
 
-// Provisioning installs packages, so the recipe refuses to run as anyone but root.
+// Provisioning installs packages (so it needs root) and only knows some Ubuntu versions
+// (unsupported_reason comes from ProvisionServer::unsupportedReason, from the last test).
 const canProvision = computed(
-    () => props.server.status === 'connected' && props.server.ssh_user === 'root' && provision.value.status !== 'provisioning',
+    () =>
+        props.server.status === 'connected' &&
+        props.server.ssh_user === 'root' &&
+        !provision.value.unsupported_reason &&
+        provision.value.status !== 'provisioning',
 );
 
 const provisionServer = () => {
@@ -169,7 +175,8 @@ const destroy = () => {
             </p>
             <p v-else class="text-zinc-400">
                 Installs nginx, PHP-FPM, Composer and git, creates the <code class="font-mono">servio</code> user that will own your
-                sites, and turns on the firewall (SSH port {{ server.ssh_port }}, 80 and 443 stay open). For a fresh Ubuntu server.
+                sites, and turns on the firewall (SSH port {{ server.ssh_port }}, 80 and 443 stay open). For a fresh Ubuntu
+                {{ ubuntuVersions.join(' or ') }} LTS server.
             </p>
 
             <div class="mt-4 flex flex-wrap items-center gap-3">
@@ -199,6 +206,9 @@ const destroy = () => {
             <p v-if="provisionForm.errors.php_version" class="mt-2 text-red-400">{{ provisionForm.errors.php_version }}</p>
             <p v-if="server.status !== 'connected'" class="mt-3 text-xs text-zinc-500">
                 Test the connection first: provisioning needs a working, trusted SSH connection.
+            </p>
+            <p v-else-if="provision.unsupported_reason" class="mt-3 text-xs text-amber-300/90">
+                {{ provision.unsupported_reason }}
             </p>
             <p v-else-if="server.ssh_user !== 'root'" class="mt-3 text-xs text-amber-300/90">
                 Provisioning installs packages, so it must connect as <code class="font-mono">root</code> (this server uses

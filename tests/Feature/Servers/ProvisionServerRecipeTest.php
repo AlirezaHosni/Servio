@@ -40,6 +40,17 @@ class ProvisionServerRecipeTest extends TestCase
         $this->assertSame("'100%'", Recipe::arg('100%'));
     }
 
+    public function test_the_ubuntu_version_is_checked_before_anything_is_installed(): void
+    {
+        $script = $this->script();
+
+        $this->assertStringContainsString("UBUNTU_VERSIONS='22.04 24.04'\n", $script);
+        $this->assertLessThan(
+            strpos($script, 'Installing base packages'),
+            strpos($script, 'case " $UBUNTU_VERSIONS " in'),
+        );
+    }
+
     public function test_the_firewall_allows_the_ssh_port_before_it_is_enabled(): void
     {
         // Enabling UFW first would lock everyone out, Servio included.

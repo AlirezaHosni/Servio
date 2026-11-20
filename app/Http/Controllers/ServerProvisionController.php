@@ -32,6 +32,13 @@ class ServerProvisionController extends Controller
             return back();
         }
 
+        // Wrong or unknown OS: say so now, instead of failing in step 1 on the server.
+        if ($reason = ProvisionServer::unsupportedReason($server)) {
+            Inertia::flash('error', $reason);
+
+            return back();
+        }
+
         $recipe = new ProvisionServer($server, $request->validated('php_version'));
 
         $task = DB::transaction(function () use ($server, $recipe, $request, $runner) {

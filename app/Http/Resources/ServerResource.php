@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\Server;
+use App\Recipes\ProvisionServer;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -34,6 +35,8 @@ class ServerResource extends JsonResource
                 'php_version' => $this->php_version,
                 'provisioned_at' => $this->provisioned_at?->diffForHumans(),
                 'task_id' => $this->provision_task_id,
+                // null = this OS can be provisioned (the button still needs connected + root)
+                'unsupported_reason' => ProvisionServer::unsupportedReason($this->resource),
             ],
             // whenLoaded: only included if the controller eager-loaded it (avoids N+1 queries).
             'ssh_key' => $this->whenLoaded('sshKey', fn () => [

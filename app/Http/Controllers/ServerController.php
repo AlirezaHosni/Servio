@@ -55,6 +55,7 @@ class ServerController extends Controller
             // For the Provision card's PHP version picker.
             'phpVersions' => ProvisionServer::PHP_VERSIONS,
             'defaultPhpVersion' => ProvisionServer::DEFAULT_PHP_VERSION,
+            'ubuntuVersions' => ProvisionServer::UBUNTU_VERSIONS,
             // The 10 latest tasks. A closure, so a poll asking only for `server` skips this query.
             'tasks' => fn () => TaskResource::collection(
                 $server->tasks()->with('user')->latest()->limit(10)->get()

@@ -22,9 +22,59 @@ class ServerProvisionTest extends TestCase
     private function connectedServer(array $attributes = []): Server
     {
         $server = Server::factory()->create($attributes);
-        $server->forceFill(['status' => ServerStatus::Connected])->save();
+        // What a connection test to an Ubuntu 24.04 server records.
+        $server->forceFill(['status' => ServerStatus::Connected, 'os_name' => 'Ubuntu 24.04.1 LTS', 'os_id' => 'ubuntu', 'os_version' => '24.04'])->save();
 
         return $server;
+    }
+
+    public function test_an_unsupported_os_is_refused_before_anything_runs(): void
+    {
+        Queue::fake();
+        $server = $this->connectedServer();
+        $server->forceFill(['os_name' => 'Rocky Linux 9.4 (Blue Onyx)', 'os_id' => 'rocky', 'os_version' => '9.4'])->save();
+
+        $this->actingAs($server->user)->post("/servers/{$server->id}/provision", ['php_version' => '8.4'])
+            ->assertInertiaFlash('error', 'Rocky Linux 9.4 (Blue Onyx) isn\'t supported for provisioning. Servio provisions Ubuntu 22.04 or 24.04 LTS.');
+
+        $this->assertSame(0, Task::count());
+        $this->assertNull($server->refresh()->provision_status);
+    }
+
+    public function test_an_unsupported_ubuntu_version_is_refused(): void
+    {
+        Queue::fake();
+        $server = $this->connectedServer();
+        $server->forceFill(['os_name' => 'Ubuntu 26.04 LTS', 'os_version' => '26.04'])->save();
+
+        $this->actingAs($server->user)->post("/servers/{$server->id}/provision", ['php_version' => '8.4']);
+
+        $this->assertSame(0, Task::count());
+    }
+
+    public function test_an_unknown_os_asks_for_a_new_connection_test(): void
+    {
+        // Tested before Servio stored the OS id: we don't know, so we don't guess.
+        Queue::fake();
+        $server = $this->connectedServer();
+        $server->forceFill(['os_id' => null, 'os_version' => null])->save();
+
+        $this->actingAs($server->user)->post("/servers/{$server->id}/provision", ['php_version' => '8.4'])
+            ->assertInertiaFlash('error', 'Servio doesn\'t know this server\'s OS yet: test the connection again. Servio provisions Ubuntu 22.04 or 24.04 LTS.');
+
+        $this->assertSame(0, Task::count());
+    }
+
+    public function test_the_page_explains_why_an_os_is_unsupported(): void
+    {
+        $server = $this->connectedServer();
+        $server->forceFill(['os_name' => 'Debian GNU/Linux 12 (bookworm)', 'os_id' => 'debian', 'os_version' => '12'])->save();
+
+        $this->actingAs($server->user)->get("/servers/{$server->id}")
+            ->assertInertia(fn (Assert $page) => $page->where(
+                'server.provision.unsupported_reason',
+                'Debian GNU/Linux 12 (bookworm) isn\'t supported for provisioning. Servio provisions Ubuntu 22.04 or 24.04 LTS.',
+            ));
     }
 
     public function test_provisioning_records_a_linked_task_and_opens_its_log(): void
@@ -157,7 +207,9 @@ class ServerProvisionTest extends TestCase
         $this->actingAs($server->user)->get("/servers/{$server->id}")
             ->assertInertia(fn (Assert $page) => $page
                 ->where('server.provision.status', null)
+                ->where('server.provision.unsupported_reason', null)
                 ->where('phpVersions', ['8.3', '8.4', '8.5'])
-                ->where('defaultPhpVersion', '8.4'));
+                ->where('defaultPhpVersion', '8.4')
+                ->where('ubuntuVersions', ['22.04', '24.04']));
     }
 }

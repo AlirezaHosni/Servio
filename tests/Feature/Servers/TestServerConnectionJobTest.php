@@ -5,6 +5,7 @@ namespace Tests\Feature\Servers;
 use App\Enums\ServerStatus;
 use App\Jobs\TestServerConnection;
 use App\Models\Server;
+use App\Services\Ssh\CommandResult;
 use App\Services\Ssh\HostKey;
 use App\Services\Ssh\ServerConnector;
 use App\Services\Ssh\SshConnectionFactory;
@@ -101,8 +102,42 @@ class TestServerConnectionJobTest extends TestCase
         $this->assertSame(ServerStatus::Connected, $server->status);
         $this->assertSame('SHA256:first-seen', $server->host_key_fingerprint);
         $this->assertSame('Ubuntu 24.04.1 LTS', $server->os_name);
+        $this->assertSame('ubuntu', $server->os_id);
+        $this->assertSame('24.04', $server->os_version);
         $this->assertNotNull($server->last_connected_at);
         $this->assertTrue($ssh->disconnected, 'connection must always be closed');
+    }
+
+    public function test_another_distro_is_recorded_as_it_is(): void
+    {
+        $this->fakeServer(new FakeSshConnection(results: [
+            TestServerConnection::OS_COMMAND => new CommandResult("rocky\n9.4\nRocky Linux 9.4 (Blue Onyx)\n", 0),
+        ]));
+        $server = Server::factory()->create();
+
+        TestServerConnection::dispatchSync($server);
+
+        $server->refresh();
+        $this->assertSame(['Rocky Linux 9.4 (Blue Onyx)', 'rocky', '9.4'], [$server->os_name, $server->os_id, $server->os_version]);
+    }
+
+    public function test_without_os_release_only_a_name_is_kept(): void
+    {
+        // The uname fallback prints one line: a name for people, no id/version for code.
+        $this->assertSame(
+            ['os_name' => 'Linux 5.4.0-150-generic', 'os_id' => null, 'os_version' => null],
+            TestServerConnection::parseOs("Linux 5.4.0-150-generic\n"),
+        );
+    }
+
+    public function test_odd_os_values_from_the_server_are_not_trusted(): void
+    {
+        // Server output is untrusted: an id that doesn't look like an os-release ID is dropped.
+        $parsed = TestServerConnection::parseOs("Ubuntu; rm -rf /\n24.04 LTS (Noble)\nUbuntu 24.04\n");
+
+        $this->assertNull($parsed['os_id']);
+        $this->assertNull($parsed['os_version']);
+        $this->assertSame('Ubuntu 24.04', $parsed['os_name']);
     }
 
     public function test_a_changed_host_key_is_refused_before_logging_in(): void

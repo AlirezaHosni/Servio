@@ -52,7 +52,8 @@ class FakeSshConnection implements SshConnection
     {
         $this->commands[] = $command;
 
-        return $this->results[$command] ?? new CommandResult("Ubuntu 24.04.1 LTS\n", 0);
+        // Default: what TestServerConnection::OS_COMMAND prints on Ubuntu 24.04.
+        return $this->results[$command] ?? new CommandResult("ubuntu\n24.04\nUbuntu 24.04.1 LTS\n", 0);
     }
 
     /** What stream() "prints", chunk by chunk. */

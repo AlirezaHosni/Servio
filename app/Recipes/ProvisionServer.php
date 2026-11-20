@@ -20,6 +20,16 @@ final class ProvisionServer extends Recipe
 
     public const DEFAULT_PHP_VERSION = '8.4';
 
+    /**
+     * Ubuntu releases this script is known to work on. Checked in the FIRST step, so an
+     * unsupported server stops with a clear message instead of failing halfway in apt.
+     *
+     * Not 26.04 yet: the ondrej Launchpad PPA doesn't carry it (its packages moved to
+     * packages.sury.org, which needs a different setup). Add it here when the recipe
+     * switches to that repository.
+     */
+    public const UBUNTU_VERSIONS = ['22.04', '24.04'];
+
     /** The Linux user that owns sites and runs PHP-FPM. */
     public const SITE_USER = 'servio';
 
@@ -31,6 +41,31 @@ final class ProvisionServer extends Recipe
         if (! in_array($phpVersion, self::PHP_VERSIONS, true)) {
             throw new InvalidArgumentException("Unsupported PHP version [{$phpVersion}].");
         }
+    }
+
+    /**
+     * Why this server can't be provisioned, from what the last connection test saw, or
+     * null if it can. Checked BEFORE anything runs (button disabled, request refused).
+     *
+     * The script still checks /etc/os-release itself in its first step: the server may
+     * have been reinstalled with another OS since the last test.
+     */
+    public static function unsupportedReason(Server $server): ?string
+    {
+        $supported = 'Servio provisions Ubuntu '.implode(' or ', self::UBUNTU_VERSIONS).' LTS.';
+
+        if ($server->os_id === null) {
+            // Never tested, tested before Servio stored the OS id, or an unusual system.
+            return "Servio doesn't know this server's OS yet: test the connection again. {$supported}";
+        }
+
+        if ($server->os_id !== 'ubuntu' || ! in_array($server->os_version, self::UBUNTU_VERSIONS, true)) {
+            $os = $server->os_name ?? "{$server->os_id} {$server->os_version}";
+
+            return "{$os} isn't supported for provisioning. {$supported}";
+        }
+
+        return null;
     }
 
     public function name(): string
@@ -52,6 +87,7 @@ final class ProvisionServer extends Recipe
             'PHP_VERSION='.self::arg($this->phpVersion),
             'SSH_PORT='.self::arg($this->server->ssh_port), // the firewall MUST keep this port open
             'SITE_USER='.self::arg(self::SITE_USER),
+            'UBUNTU_VERSIONS='.self::arg(implode(' ', self::UBUNTU_VERSIONS)), // "22.04 24.04"
         ]);
 
         return $variables."\n\n".self::SCRIPT;
@@ -74,6 +110,15 @@ final class ProvisionServer extends Recipe
             echo "Only Ubuntu is supported (this is: ${PRETTY_NAME:-unknown})." >&2
             exit 1
         fi
+        # Is VERSION_ID one of the words in $UBUNTU_VERSIONS? The spaces around both sides
+        # make "24.04" match only the whole word (and an empty VERSION_ID match nothing).
+        case " $UBUNTU_VERSIONS " in
+            *" ${VERSION_ID:-} "*) ;;
+            *)
+                echo "Ubuntu ${VERSION_ID:-unknown} isn't supported yet. Use one of: $UBUNTU_VERSIONS (LTS)." >&2
+                exit 1
+                ;;
+        esac
         echo "$PRETTY_NAME"
 
         step "Installing base packages"

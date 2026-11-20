@@ -17,7 +17,8 @@ use Illuminate\Queue\Attributes\UniqueFor;
 use Throwable;
 
 /**
- * Connects to a server over SSH, checks its host key, logs in, and reads the OS name.
+ * Connects to a server over SSH, checks its host key, logs in, and reads the OS
+ * (name for people, plus the distro id and version for code).
  *
  * Runs in a queue worker (`php artisan queue:work`), NOT in the web request:
  * SSH can take seconds, and a web request must answer in milliseconds.
@@ -59,12 +60,11 @@ class TestServerConnection implements ShouldBeUnique, ShouldQueue
         }
 
         try {
-            // /etc/os-release exists on every modern Linux; PRETTY_NAME = "Ubuntu 24.04.1 LTS".
-            $os = $ssh->run('. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME" || uname -sr', timeout: 15);
+            $os = $ssh->run(self::OS_COMMAND, timeout: 15);
 
             $this->server->forceFill([
                 'status' => ServerStatus::Connected,
-                'os_name' => trim($os->output) ?: null,
+                ...self::parseOs($os->output),
                 'last_connected_at' => now(),
                 'last_error' => null,
             ])->save();
@@ -73,6 +73,42 @@ class TestServerConnection implements ShouldBeUnique, ShouldQueue
         } finally {
             $ssh->disconnect();
         }
+    }
+
+    /**
+     * /etc/os-release exists on every modern Linux. Three lines: ID, VERSION_ID, PRETTY_NAME
+     *   ubuntu
+     *   24.04
+     *   Ubuntu 24.04.1 LTS
+     * Without the file (very old or unusual systems): one line from uname, e.g. "Linux 5.4.0".
+     */
+    public const OS_COMMAND = '. /etc/os-release 2>/dev/null && printf \'%s\n%s\n%s\n\' "${ID:-}" "${VERSION_ID:-}" "${PRETTY_NAME:-}" || uname -sr';
+
+    /**
+     * Turn the command's output into columns.
+     *
+     * The output comes from the SERVER, so it's untrusted: the id and version are only kept
+     * if they look like what os-release really contains (lowercase id, short version), and
+     * the display name is cut to the column's size. Anything odd becomes null ("unknown").
+     *
+     * @return array{os_name: ?string, os_id: ?string, os_version: ?string}
+     */
+    public static function parseOs(string $output): array
+    {
+        $lines = array_map('trim', explode("\n", trim($output)));
+
+        if (count($lines) !== 3) {
+            // uname fallback (or something unexpected): only a name for people to read
+            return ['os_name' => mb_substr($lines[0] ?? '', 0, 255) ?: null, 'os_id' => null, 'os_version' => null];
+        }
+
+        [$id, $version, $name] = $lines;
+
+        return [
+            'os_name' => mb_substr($name, 0, 255) ?: null,
+            'os_id' => preg_match('/^[a-z0-9._-]{1,32}$/', $id) ? $id : null,
+            'os_version' => preg_match('/^[A-Za-z0-9._-]{1,16}$/', $version) ? $version : null,
+        ];
     }
 
     /**
