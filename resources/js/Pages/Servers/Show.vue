@@ -1,7 +1,9 @@
 <script setup>
 import { computed, watch } from 'vue';
 import { Head, Link, router, useForm, usePoll } from '@inertiajs/vue3';
+import SelectMenu from '../../Components/SelectMenu.vue';
 import StatusBadge from '../../Components/StatusBadge.vue';
+import { confirmAction } from '../../confirm.js';
 
 const props = defineProps({
     server: { type: Object, required: true },
@@ -36,16 +38,36 @@ const canProvision = computed(
         provision.value.status !== 'provisioning',
 );
 
-const provisionServer = () => {
+// Options for the PHP picker; the default version is marked as the recommended one.
+const phpOptions = computed(() =>
+    props.phpVersions.map((version) => ({
+        value: version,
+        label: `PHP ${version}`,
+        hint: version === props.defaultPhpVersion ? 'Recommended' : undefined,
+    })),
+);
+
+const provisionServer = async () => {
     const again = provision.value.status !== null;
-    const ok = confirm(
-        again
-            ? `Run provisioning again on "${props.server.name}"? It's safe: steps that are already done are skipped.`
-            : `Provision "${props.server.name}" with PHP ${provisionForm.php_version}?\n\n` +
-                  'This installs nginx, PHP-FPM, Composer and git, creates the "servio" user, and turns on the ' +
-                  `firewall (only SSH port ${props.server.ssh_port}, 80 and 443 stay open).\n\n` +
-                  'Use a fresh Ubuntu server: anything else listening on other ports will be blocked.',
-    );
+
+    const ok = again
+        ? await confirmAction({
+              title: `Run provisioning again on “${props.server.name}”?`,
+              message: "It's safe: steps that are already done are skipped, and the rest is fixed or finished.",
+              confirmLabel: 'Run again',
+          })
+        : await confirmAction({
+              title: `Provision “${props.server.name}” with PHP ${provisionForm.php_version}?`,
+              message: 'Servio will install and set up:',
+              details: [
+                  `nginx and PHP ${provisionForm.php_version} (PHP-FPM and the command line)`,
+                  'Composer and git',
+                  'The servio user, which will own your sites',
+                  `A firewall: only SSH (port ${props.server.ssh_port}), 80 and 443 stay open`,
+              ],
+              warning: 'Use a fresh Ubuntu server: anything else listening on other ports will be blocked.',
+              confirmLabel: 'Provision server',
+          });
 
     // Success redirects to the task page, where the live log is.
     if (ok) provisionForm.post(`/servers/${props.server.id}/provision`);
@@ -68,24 +90,31 @@ const testConnection = () => {
 // The job's error message for a mismatch starts with this (HostKeyMismatchException::for).
 const hostKeyChanged = computed(() => props.server.last_error?.startsWith('Host key changed') ?? false);
 
-const forgetHostKey = () => {
-    const ok = confirm(
-        'Forget the pinned host key?\n\n' +
-            'Only do this if you KNOW the server changed (e.g. you reinstalled it). ' +
-            'If you did not, someone may be intercepting the connection.\n\n' +
-            'Servio will reconnect and trust whatever key it sees next. ' +
-            'Compare the new fingerprint with the server afterwards.',
-    );
+const forgetHostKey = async () => {
+    const ok = await confirmAction({
+        title: 'Forget the pinned host key?',
+        message:
+            'Only do this if you KNOW the server changed (for example, you reinstalled it). ' +
+            "If you didn't, someone may be intercepting the connection.",
+        warning: 'Servio will reconnect and trust whatever key it sees next. Compare the new fingerprint with the server afterwards.',
+        confirmLabel: 'Forget host key',
+        tone: 'danger',
+    });
 
     if (ok) {
         router.delete(`/servers/${props.server.id}/host-key`, { preserveScroll: true });
     }
 };
 
-const destroy = () => {
-    if (confirm(`Remove "${props.server.name}" from Servio? Nothing is changed on the server itself.`)) {
-        router.delete(`/servers/${props.server.id}`);
-    }
+const destroy = async () => {
+    const ok = await confirmAction({
+        title: `Remove “${props.server.name}” from Servio?`,
+        message: 'Nothing is changed on the server itself.',
+        confirmLabel: 'Remove server',
+        tone: 'danger',
+    });
+
+    if (ok) router.delete(`/servers/${props.server.id}`);
 };
 </script>
 
@@ -181,13 +210,13 @@ const destroy = () => {
 
             <div class="mt-4 flex flex-wrap items-center gap-3">
                 <!-- The version is chosen once; re-runs keep it (changing PHP comes in step 6). -->
-                <select
+                <SelectMenu
                     v-if="provision.status === null"
                     v-model="provisionForm.php_version"
-                    class="rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm outline-none focus:border-green-500"
-                >
-                    <option v-for="version in phpVersions" :key="version" :value="version">PHP {{ version }}</option>
-                </select>
+                    :options="phpOptions"
+                    aria-label="PHP version"
+                    class="w-52"
+                />
 
                 <button
                     :disabled="!canProvision || provisionForm.processing"

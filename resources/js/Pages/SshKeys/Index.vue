@@ -2,6 +2,7 @@
 import { ref } from 'vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import Modal from '../../Components/Modal.vue';
+import { confirmAction } from '../../confirm.js';
 
 defineProps({
     keys: { type: Array, required: true }, // from SshKeyResource: no private keys in here
@@ -32,10 +33,15 @@ const onModalClose = () => {
     form.clearErrors();
 };
 
-const destroy = (key) => {
-    if (confirm(`Delete the key "${key.name}" from Servio? (Nothing changes on your servers.)`)) {
-        router.delete(`/ssh-keys/${key.id}`, { preserveScroll: true });
-    }
+const destroy = async (key) => {
+    const ok = await confirmAction({
+        title: `Delete the key “${key.name}” from Servio?`,
+        message: 'Nothing changes on your servers.',
+        confirmLabel: 'Delete key',
+        tone: 'danger',
+    });
+
+    if (ok) router.delete(`/ssh-keys/${key.id}`, { preserveScroll: true });
 };
 
 const copy = (text) => navigator.clipboard.writeText(text);

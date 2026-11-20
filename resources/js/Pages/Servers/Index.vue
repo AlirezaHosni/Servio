@@ -1,7 +1,8 @@
 <script setup>
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import Modal from '../../Components/Modal.vue';
+import SelectMenu from '../../Components/SelectMenu.vue';
 import StatusBadge from '../../Components/StatusBadge.vue';
 
 const props = defineProps({
@@ -10,6 +11,9 @@ const props = defineProps({
 });
 
 const showAddServer = ref(false);
+
+// The key's name, with its fingerprint underneath, so two similar names can't be confused.
+const keyOptions = computed(() => props.keys.map((key) => ({ value: key.id, label: key.name, hint: key.fingerprint })));
 
 const form = useForm({
     name: '',
@@ -97,10 +101,8 @@ const fields = 'w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 o
             </div>
 
             <div>
-                <label class="mb-1 block text-sm text-zinc-400" for="key">SSH key</label>
-                <select id="key" v-model="form.ssh_key_id" :class="fields">
-                    <option v-for="key in keys" :key="key.id" :value="key.id">{{ key.name }} ({{ key.fingerprint }})</option>
-                </select>
+                <label id="key-label" class="mb-1 block text-sm text-zinc-400" for="key">SSH key</label>
+                <SelectMenu id="key" v-model="form.ssh_key_id" :options="keyOptions" labelledby="key-label" mono />
                 <p v-if="form.errors.ssh_key_id" class="mt-1 text-sm text-red-400">{{ form.errors.ssh_key_id }}</p>
             </div>
 

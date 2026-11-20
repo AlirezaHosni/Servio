@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { Head, Link, router, useForm, usePoll } from '@inertiajs/vue3';
 import Markdown from '../../Components/Markdown.vue';
 import StatusBadge from '../../Components/StatusBadge.vue';
+import { confirmAction } from '../../confirm.js';
 
 const props = defineProps({
     conversation: { type: Object, required: true },
@@ -72,10 +73,15 @@ const decide = (call, action, data = {}) => {
 const approve = (call) => decide(call, 'approve');
 const reject = (call) => decide(call, 'reject', { note: note.value });
 
-const destroy = () => {
-    if (confirm('Delete this conversation? Commands that already ran are not undone; their tasks stay in the server history.')) {
-        router.delete(`/assistant/${props.conversation.id}`);
-    }
+const destroy = async () => {
+    const ok = await confirmAction({
+        title: 'Delete this conversation?',
+        message: 'Commands that already ran are not undone. Their tasks stay in the server history.',
+        confirmLabel: 'Delete conversation',
+        tone: 'danger',
+    });
+
+    if (ok) router.delete(`/assistant/${props.conversation.id}`);
 };
 
 const formatNumber = (n) => new Intl.NumberFormat().format(n);
