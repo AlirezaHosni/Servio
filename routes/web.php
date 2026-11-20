@@ -9,6 +9,7 @@ use App\Http\Controllers\ServerHostKeyController;
 use App\Http\Controllers\ServerProvisionController;
 use App\Http\Controllers\ServerSiteController;
 use App\Http\Controllers\SiteDeploymentController;
+use App\Http\Controllers\SiteEnvironmentController;
 use App\Http\Controllers\ServerTaskController;
 use App\Http\Controllers\SshKeyController;
 use App\Http\Controllers\TaskOutputController;
@@ -55,6 +56,10 @@ Route::middleware('auth')->group(function () {
         // Deploys (step 4, part C)
         Route::put('/servers/{server}/sites/{site}/repository', [SiteDeploymentController::class, 'updateRepository'])->name('servers.sites.repository.update');
         Route::post('/servers/{server}/sites/{site}/deployments', [SiteDeploymentController::class, 'store'])->name('servers.sites.deployments.store');
+
+        // The .env editor (step 4, part C2): JSON, fetched only when the editor is opened.
+        Route::get('/servers/{server}/sites/{site}/environment', [SiteEnvironmentController::class, 'show'])->name('servers.sites.environment.show');
+        Route::put('/servers/{server}/sites/{site}/environment', [SiteEnvironmentController::class, 'update'])->name('servers.sites.environment.update');
     });
 
     Route::resource('ssh-keys', SshKeyController::class)->only(['index', 'store', 'destroy']);

@@ -41,5 +41,16 @@ interface SshConnection
      */
     public function stream(string $command, int $timeout, \Closure $onOutput): int;
 
+    /**
+     * Write $contents to a file on the server over SFTP (the same encrypted connection).
+     *
+     * For SECRETS (a site's .env): run() would put the data in a command line, and any user
+     * on the server can see command lines with `ps` while they run. An upload never appears
+     * on a command line.
+     *
+     * @throws SshException when the upload fails
+     */
+    public function upload(string $path, #[\SensitiveParameter] string $contents): void;
+
     public function disconnect(): void;
 }

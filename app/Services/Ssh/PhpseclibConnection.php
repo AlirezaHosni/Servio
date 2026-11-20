@@ -4,16 +4,20 @@ namespace App\Services\Ssh;
 
 use phpseclib4\Crypt\PublicKeyLoader;
 use phpseclib4\Exception\ServiceUnavailableException;
-use phpseclib4\Net\SSH2;
+use phpseclib4\Net\SFTP;
 use Throwable;
 
 /**
  * The real SSH connection, built on phpseclib (pure PHP: works on Windows/WAMP
  * without the ext-ssh2 extension). This is the ONLY class that knows phpseclib exists.
+ *
+ * SFTP, not plain SSH2: SFTP extends SSH2 (exec() works exactly the same) and adds file
+ * uploads. Its SFTP subsystem only starts on the first SFTP call, so commands-only
+ * connections behave as before.
  */
 final class PhpseclibConnection implements SshConnection
 {
-    private SSH2 $ssh;
+    private SFTP $ssh;
 
     public function __construct(
         private readonly string $host,
@@ -27,7 +31,7 @@ final class PhpseclibConnection implements SshConnection
         private readonly int $connectTimeout = 20,
     ) {
         // Nothing happens on the network yet: phpseclib connects lazily.
-        $this->ssh = new SSH2($host, $port, $connectTimeout);
+        $this->ssh = new SFTP($host, $port, $connectTimeout);
     }
 
     public function hostKey(): HostKey
@@ -114,6 +118,16 @@ final class PhpseclibConnection implements SshConnection
 
         // null = the server never sent an exit status (e.g. we cancelled it): treat as failure.
         return $this->ssh->getExitStatus() ?? -1;
+    }
+
+    public function upload(string $path, #[\SensitiveParameter] string $contents): void
+    {
+        try {
+            $this->ssh->put($path, $contents); // SOURCE_STRING: $contents is the data, not a local file
+        } catch (Throwable $e) {
+            // Only the path in the message: never the contents.
+            throw new SshException("Couldn't upload {$path}: {$e->getMessage()}", previous: $e);
+        }
     }
 
     public function disconnect(): void

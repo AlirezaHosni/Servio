@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { Head, Link, router, useForm, usePoll } from '@inertiajs/vue3';
+import EnvEditor from '../../Components/EnvEditor.vue';
 import StatusBadge from '../../Components/StatusBadge.vue';
 import { confirmAction } from '../../confirm.js';
 import { warnOnLeave } from '../../unsavedChanges.js';
@@ -268,7 +269,10 @@ const destroy = async () => {
             </div>
         </form>
 
-        <!-- 3. History -->
+        <!-- 3. The .env file (part C2): fetched only when opened, never stored by Servio -->
+        <EnvEditor class="mt-3" :url="`/servers/${server.id}/sites/${site.id}/environment`" :disabled="site.is_busy" />
+
+        <!-- History -->
         <div class="mt-6">
             <p class="text-sm font-medium">Recent deploys</p>
             <p v-if="deployments.length === 0" class="mt-2 text-sm text-zinc-500">No deploys yet.</p>

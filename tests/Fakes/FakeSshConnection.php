@@ -48,12 +48,36 @@ class FakeSshConnection implements SshConnection
         $this->loggedIn = true;
     }
 
+    /**
+     * Optional: decide the result from the (decoded) script itself, for code that sends
+     * scripts through RemoteScript::command(), where an exact-command map is impractical.
+     *
+     * @var (\Closure(string $script, string $command): CommandResult)|null
+     */
+    public ?\Closure $runHandler = null;
+
+    /** @var array<string, string> path => contents, from upload() */
+    public array $uploads = [];
+
     public function run(string $command, int $timeout = 60): CommandResult
     {
         $this->commands[] = $command;
 
+        if ($this->runHandler !== null) {
+            $script = preg_match("/^printf '%s' '([A-Za-z0-9+\/=]*)' \| base64 -d \| bash -s$/", $command, $m)
+                ? base64_decode($m[1])
+                : $command;
+
+            return ($this->runHandler)($script, $command);
+        }
+
         // Default: what TestServerConnection::OS_COMMAND prints on Ubuntu 24.04.
         return $this->results[$command] ?? new CommandResult("ubuntu\n24.04\nUbuntu 24.04.1 LTS\n", 0);
+    }
+
+    public function upload(string $path, #[\SensitiveParameter] string $contents): void
+    {
+        $this->uploads[$path] = $contents;
     }
 
     /** What stream() "prints", chunk by chunk. */
