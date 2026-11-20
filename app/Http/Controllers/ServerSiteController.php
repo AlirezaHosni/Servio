@@ -9,7 +9,9 @@ use App\Http\Resources\SiteResource;
 use App\Models\Server;
 use App\Models\Site;
 use App\Recipes\CreateSite;
+use App\Models\Deployment;
 use App\Recipes\DeleteSite;
+use App\Recipes\DeploySite;
 use App\Recipes\Recipe;
 use App\Services\Tasks\TaskRunner;
 use App\Models\Task;
@@ -86,6 +88,19 @@ class ServerSiteController extends Controller
             'site' => SiteResource::make($site->load('task'))->resolve(),
             // Exactly what Servio writes to /etc/nginx/sites-available/<domain>.
             'nginxConfig' => (new CreateSite($site))->nginxConfig(),
+            // The script the next deploy runs (the site's own, or the default).
+            'deployScript' => $site->deploy_script ?? DeploySite::DEFAULT_SCRIPT,
+            'defaultDeployScript' => DeploySite::DEFAULT_SCRIPT,
+            'deployments' => fn () => $site->deployments()->with('user:id,name')->limit(10)->get()
+                ->map(fn (Deployment $deployment) => [
+                    'id' => $deployment->id,
+                    'branch' => $deployment->branch,
+                    'commit' => $deployment->commit,
+                    'status' => $deployment->status->value,
+                    'by' => $deployment->user?->name,
+                    'task_id' => $deployment->task_id,
+                    'created_at' => $deployment->created_at->diffForHumans(),
+                ]),
         ]);
     }
 

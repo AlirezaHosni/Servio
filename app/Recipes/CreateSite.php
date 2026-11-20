@@ -11,6 +11,7 @@ use InvalidArgumentException;
  *   1. the site's folder and web root, owned by servio
  *   2. a placeholder page (only if the web root is empty: never overwrite a deployed site)
  *   3. the nginx config, enabled, tested with `nginx -t`, then nginx reloaded
+ *   4. the site's deploy key (for `git fetch` in part C), printed as SERVIO_DEPLOY_KEY=…
  *
  * If `nginx -t` fails, the new config is removed again, so nginx keeps running with the
  * configs it had: one broken site must never take down the others. Safe to run again.
@@ -111,6 +112,7 @@ final class CreateSite extends Recipe
             'WEB_ROOT='.self::arg($this->site->webRoot()),
             'SITE_USER='.self::arg(ProvisionServer::SITE_USER),
             'PHP_VERSION='.self::arg($this->site->php_version),
+            'DEPLOY_KEY='.self::arg($this->site->deployKeyPath()),
             'AVAILABLE="/etc/nginx/sites-available/$DOMAIN"',
             'ENABLED="/etc/nginx/sites-enabled/$DOMAIN"',
         ]);
@@ -118,8 +120,31 @@ final class CreateSite extends Recipe
         return $variables."\n\n".self::CHECKS."\n".self::FOLDERS."\n"
             ."step \"Writing the nginx config\"\n"
             ."cat > \"\$AVAILABLE.new\" <<'SERVIO_NGINX'\n{$config}\nSERVIO_NGINX\n\n"
-            .self::ENABLE;
+            .self::ENABLE."\n".self::DEPLOY_KEY;
     }
+
+    /**
+     * The site's deploy key: an SSH key pair made ON THE SERVER, so the private half never
+     * leaves it (not in Servio's database, not in a task script, not in a log). Only the
+     * public half is printed, as a marker line Servio stores and shows: you add it to the
+     * repository as a read-only "deploy key", and the server can then `git fetch` it.
+     *
+     * One key per site, not one per server: GitHub allows a deploy key on only ONE
+     * repository, and a leaked key then exposes one repo, not all of them.
+     */
+    private const DEPLOY_KEY = <<<'BASH'
+
+        step "Deploy key"
+        install -d -o "$SITE_USER" -g "$SITE_USER" -m 700 "$(dirname "$DEPLOY_KEY")"
+        if [ -f "$DEPLOY_KEY" ]; then
+            echo "Already exists."
+        else
+            # runuser: create it AS servio, so servio owns it (ssh refuses keys others can read).
+            runuser -u "$SITE_USER" -- ssh-keygen -q -t ed25519 -N '' -C "servio-deploy@$DOMAIN" -f "$DEPLOY_KEY"
+            echo "Created $DEPLOY_KEY (the private half stays on this server)."
+        fi
+        echo "SERVIO_DEPLOY_KEY=$(cat "$DEPLOY_KEY.pub")"
+        BASH;
 
     private const CHECKS = <<<'BASH'
         step() { echo; echo "==> $*"; }
@@ -182,7 +207,6 @@ final class CreateSite extends Recipe
         # reload, not restart: nginx re-reads its configs without dropping open connections.
         systemctl reload nginx
 
-        step "Done"
         echo "http://$DOMAIN is served from $WEB_ROOT"
         echo "Point the domain's DNS (an A record) at this server's IP to reach it."
         BASH;

@@ -36,6 +36,7 @@ final class DeleteSite extends Recipe
             'DOMAIN='.self::arg($this->site->domain),
             'SITE_DIR='.self::arg($this->site->path()),
             'SITES_HOME='.self::arg('/home/'.ProvisionServer::SITE_USER),
+            'DEPLOY_KEY='.self::arg($this->site->deployKeyPath()),
         ]);
 
         return $variables."\n\n".self::SCRIPT;
@@ -54,8 +55,10 @@ final class DeleteSite extends Recipe
             exit 1
         fi
 
-        step "Removing the logs"
+        step "Removing the logs and the deploy key"
         rm -f "/var/log/nginx/$DOMAIN-access.log"* "/var/log/nginx/$DOMAIN-error.log"*
+        rm -f "$DEPLOY_KEY" "$DEPLOY_KEY.pub"
+        echo "Also remove the deploy key from the repository's settings (GitHub → Settings → Deploy keys)."
 
         step "Deleting $SITE_DIR"
         # Last line of defence before rm -rf: the path must be one folder directly inside

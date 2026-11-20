@@ -118,6 +118,27 @@ class Task extends Model
      *
      * @return array{text: string, total: int} total = full output size in bytes
      */
+    /**
+     * A value a recipe reported on purpose, as a line `SERVIO_<NAME>=value` in its output:
+     *
+     *   SERVIO_COMMIT=3f2c9e…              ← DeploySite, after the code is updated
+     *   SERVIO_DEPLOY_KEY=ssh-ed25519 AAA… ← CreateSite, the public half of the deploy key
+     *
+     * The LAST such line wins: the recipe prints its own at the very end, after anything a
+     * user's deploy script printed, so a script can't fake it by echoing an earlier one.
+     * Callers still validate the value: it's text from a server.
+     */
+    public function marker(string $name): ?string
+    {
+        $tail = $this->outputTail(64 * 1024)['text'];
+
+        if (! preg_match_all('/^SERVIO_'.preg_quote($name, '/').'=(.*)$/m', $tail, $matches)) {
+            return null;
+        }
+
+        return trim(end($matches[1])) ?: null;
+    }
+
     public function outputTail(int $maxBytes): array
     {
         $total = $this->outputSlice(0, 0)['total'];

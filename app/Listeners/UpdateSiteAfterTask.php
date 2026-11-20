@@ -8,32 +8,51 @@ use App\Events\TaskFinished;
 use App\Models\Site;
 
 /**
- * When a site's create or delete task ends, record the result.
+ * When a site's create, delete or deploy task ends, record the result.
  *
- *   creating + finished → active          deleting + finished → the row is removed
- *   creating + failed   → failed          deleting + failed   → failed (try again)
+ *   creating  + finished → active (and store the deploy key it printed)
+ *   creating  + failed   → failed
+ *   deleting  + finished → the row is removed
+ *   deleting  + failed   → failed (try again)
+ *   deploying + either   → active: a failed deploy doesn't take the site down; the
+ *                          deployment row (RecordDeploymentResult) keeps the outcome
  *
- * A third listener of TaskFinished (event discovery: not registered by hand). Only the site
- * whose LATEST task this is, so an old run ending late can't overwrite a newer one.
+ * Found by event discovery (not registered by hand). Only the site whose LATEST task this
+ * is, so an old run ending late can't overwrite a newer one.
  */
 class UpdateSiteAfterTask
 {
+    /** What CreateSite's ssh-keygen prints: type, base64 key, comment. Anything else is ignored. */
+    private const DEPLOY_KEY_PATTERN = '#^ssh-ed25519 [A-Za-z0-9+/]+={0,3} servio-deploy@[a-z0-9.-]+$#';
+
     public function handle(TaskFinished $event): void
     {
-        $site = Site::where('task_id', $event->task->id)->first();
+        $task = $event->task;
+        $site = Site::where('task_id', $task->id)->first();
 
         if ($site === null || ! $site->status->isBusy()) {
             return;
         }
 
-        $succeeded = $event->task->status === TaskStatus::Finished;
+        $succeeded = $task->status === TaskStatus::Finished;
 
-        if ($site->status === SiteStatus::Deleting && $succeeded) {
-            $site->delete(); // gone from the server, so gone from Servio (the task log stays)
+        match ($site->status) {
+            SiteStatus::Deploying => $site->forceFill(['status' => SiteStatus::Active])->save(),
 
-            return;
-        }
+            SiteStatus::Deleting => $succeeded
+                ? $site->delete() // gone from the server, so gone from Servio (the task log stays)
+                : $site->forceFill(['status' => SiteStatus::Failed])->save(),
 
-        $site->forceFill(['status' => $succeeded ? SiteStatus::Active : SiteStatus::Failed])->save();
+            SiteStatus::Creating => $site->forceFill([
+                'status' => $succeeded ? SiteStatus::Active : SiteStatus::Failed,
+                'deploy_key' => $this->deployKey($task->marker('DEPLOY_KEY')) ?? $site->deploy_key,
+            ])->save(),
+        };
+    }
+
+    /** The public key from the task's output, only if it looks exactly like one. */
+    private function deployKey(?string $value): ?string
+    {
+        return $value !== null && preg_match(self::DEPLOY_KEY_PATTERN, $value) ? $value : null;
     }
 }

@@ -8,6 +8,7 @@ use Database\Factories\SiteFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * One website on one server. Where things live on the server:
@@ -30,6 +31,7 @@ class Site extends Model
         'status' => 'creating',
         'type' => 'native',
         'web_directory' => 'public',
+        'branch' => 'main',
     ];
 
     protected function casts(): array
@@ -48,6 +50,18 @@ class Site extends Model
     public function task(): BelongsTo
     {
         return $this->belongsTo(Task::class);
+    }
+
+    /** Newest first. */
+    public function deployments(): HasMany
+    {
+        return $this->hasMany(Deployment::class)->latest('id');
+    }
+
+    /** The private half of the deploy key, on the server (never in Servio). */
+    public function deployKeyPath(): string
+    {
+        return '/home/'.ProvisionServer::SITE_USER.'/.ssh/deploy_'.$this->domain;
     }
 
     public function path(): string

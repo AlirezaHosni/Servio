@@ -8,6 +8,7 @@ use App\Http\Controllers\ServerController;
 use App\Http\Controllers\ServerHostKeyController;
 use App\Http\Controllers\ServerProvisionController;
 use App\Http\Controllers\ServerSiteController;
+use App\Http\Controllers\SiteDeploymentController;
 use App\Http\Controllers\ServerTaskController;
 use App\Http\Controllers\SshKeyController;
 use App\Http\Controllers\TaskOutputController;
@@ -50,6 +51,10 @@ Route::middleware('auth')->group(function () {
         Route::get('/servers/{server}/sites/{site}', [ServerSiteController::class, 'show'])->name('servers.sites.show');
         Route::post('/servers/{server}/sites/{site}/install', [ServerSiteController::class, 'install'])->name('servers.sites.install');
         Route::delete('/servers/{server}/sites/{site}', [ServerSiteController::class, 'destroy'])->name('servers.sites.destroy');
+
+        // Deploys (step 4, part C)
+        Route::put('/servers/{server}/sites/{site}/repository', [SiteDeploymentController::class, 'updateRepository'])->name('servers.sites.repository.update');
+        Route::post('/servers/{server}/sites/{site}/deployments', [SiteDeploymentController::class, 'store'])->name('servers.sites.deployments.store');
     });
 
     Route::resource('ssh-keys', SshKeyController::class)->only(['index', 'store', 'destroy']);

@@ -23,6 +23,9 @@ class SiteResource extends JsonResource
             'is_busy' => $this->status->isBusy(),
             'path' => $this->path(),
             'web_root' => $this->webRoot(),
+            'repository' => $this->repository,
+            'branch' => $this->branch,
+            'deploy_key' => $this->deploy_key, // public half only: safe to show
             'task' => $this->whenLoaded('task', fn () => $this->task ? [
                 'id' => $this->task->id,
                 'name' => $this->task->name,
