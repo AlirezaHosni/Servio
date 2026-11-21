@@ -8,6 +8,7 @@ use App\Http\Controllers\ServerController;
 use App\Http\Controllers\ServerHostKeyController;
 use App\Http\Controllers\ServerProvisionController;
 use App\Http\Controllers\ServerSiteController;
+use App\Http\Controllers\SiteCertificateController;
 use App\Http\Controllers\SiteDeploymentController;
 use App\Http\Controllers\SiteEnvironmentController;
 use App\Http\Controllers\ServerTaskController;
@@ -60,6 +61,9 @@ Route::middleware('auth')->group(function () {
         // The .env editor (step 4, part C2): JSON, fetched only when the editor is opened.
         Route::get('/servers/{server}/sites/{site}/environment', [SiteEnvironmentController::class, 'show'])->name('servers.sites.environment.show');
         Route::put('/servers/{server}/sites/{site}/environment', [SiteEnvironmentController::class, 'update'])->name('servers.sites.environment.update');
+
+        // HTTPS (step 4, part D): a Let's Encrypt certificate made on the server by certbot.
+        Route::post('/servers/{server}/sites/{site}/certificate', [SiteCertificateController::class, 'store'])->name('servers.sites.certificate.store');
     });
 
     Route::resource('ssh-keys', SshKeyController::class)->only(['index', 'store', 'destroy']);

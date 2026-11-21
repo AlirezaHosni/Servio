@@ -26,13 +26,14 @@ const styles = {
     creating: 'bg-amber-500/15 text-amber-300',
     deleting: 'bg-amber-500/15 text-amber-300',
     deploying: 'bg-sky-500/15 text-sky-300',
+    securing: 'bg-sky-500/15 text-sky-300',
     active: 'bg-green-500/15 text-green-400',
     failed: 'bg-red-500/15 text-red-400',
     rejected: 'bg-red-500/15 text-red-400',
     timed_out: 'bg-orange-500/15 text-orange-300',
 };
 
-const busy = ['connecting', 'running', 'pending', 'thinking', 'approved', 'awaiting_approval', 'pending_approval', 'provisioning', 'creating', 'deleting', 'deploying'];
+const busy = ['connecting', 'running', 'pending', 'thinking', 'approved', 'awaiting_approval', 'pending_approval', 'provisioning', 'creating', 'deleting', 'deploying', 'securing'];
 </script>
 
 <template>

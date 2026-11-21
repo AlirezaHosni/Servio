@@ -4,6 +4,7 @@ namespace App\Recipes;
 
 use App\Models\Site;
 use App\Rules\Domain;
+use App\Services\Sites\NginxConfig;
 use InvalidArgumentException;
 
 /**
@@ -42,57 +43,13 @@ final class CreateSite extends Recipe
     }
 
     /**
-     * The nginx server block: Laravel's recommended config, filled in for this site.
+     * The nginx config: HTTP, or HTTPS once the site has a certificate (part D), so running
+     * the setup again never switches an HTTPS site back to plain HTTP. See NginxConfig.
      * Public, so the site page can show exactly what Servio writes.
      */
     public function nginxConfig(): string
     {
-        $domain = $this->site->domain;
-        $root = $this->site->webRoot();
-        $socket = "/run/php/php{$this->site->php_version}-fpm.sock";
-
-        return <<<NGINX
-            # Managed by Servio. Changes made by hand are overwritten when the site is updated.
-            server {
-                listen 80;
-                listen [::]:80;
-                server_name {$domain};
-                root {$root};
-
-                index index.php index.html;
-                charset utf-8;
-                client_max_body_size 64m;
-
-                # Real files are served directly; everything else goes to Laravel's front controller.
-                location / {
-                    try_files \$uri \$uri/ /index.php?\$query_string;
-                }
-
-                location = /favicon.ico { access_log off; log_not_found off; }
-                location = /robots.txt  { access_log off; log_not_found off; }
-
-                error_page 404 /index.php;
-
-                # Only index.php is ever executed, never another .php file someone uploads.
-                location ~ ^/index\.php(/|$) {
-                    fastcgi_pass unix:{$socket};
-                    fastcgi_split_path_info ^(.+\.php)(/.*)$;
-                    include fastcgi_params;
-                    # \$realpath_root: the real folder behind a symlink (zero-downtime deploys, step 7).
-                    fastcgi_param SCRIPT_FILENAME \$realpath_root\$fastcgi_script_name;
-                    fastcgi_param DOCUMENT_ROOT \$realpath_root;
-                    fastcgi_hide_header X-Powered-By;
-                }
-
-                # Hidden files (.env, .git) are never served. .well-known stays reachable (SSL, part D).
-                location ~ /\.(?!well-known).* {
-                    deny all;
-                }
-
-                access_log /var/log/nginx/{$domain}-access.log;
-                error_log  /var/log/nginx/{$domain}-error.log;
-            }
-            NGINX;
+        return NginxConfig::current($this->site);
     }
 
     protected function body(): string

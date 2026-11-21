@@ -32,12 +32,15 @@ class Site extends Model
         'type' => 'native',
         'web_directory' => 'public',
         'branch' => 'main',
+        'ssl_enabled' => false,
     ];
 
     protected function casts(): array
     {
         return [
             'status' => SiteStatus::class,
+            'ssl_enabled' => 'boolean',
+            'certificate_expires_at' => 'immutable_datetime',
         ];
     }
 

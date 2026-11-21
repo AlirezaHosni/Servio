@@ -55,6 +55,14 @@ final class DeleteSite extends Recipe
             exit 1
         fi
 
+        # After the nginx config is gone: nginx must not point at certificate files we delete.
+        step "Removing the SSL certificate"
+        if command -v certbot >/dev/null 2>&1 && [ -d "/etc/letsencrypt/live/$DOMAIN" ]; then
+            certbot delete --non-interactive --cert-name "$DOMAIN"
+        else
+            echo "None."
+        fi
+
         step "Removing the logs and the deploy key"
         rm -f "/var/log/nginx/$DOMAIN-access.log"* "/var/log/nginx/$DOMAIN-error.log"*
         rm -f "$DEPLOY_KEY" "$DEPLOY_KEY.pub"

@@ -77,6 +77,26 @@ const reinstall = async () => {
     if (ok) router.post(`/servers/${props.server.id}/sites/${props.site.id}/install`);
 };
 
+// --- HTTPS (part D) ------------------------------------------------------------------------
+const issueCertificate = async () => {
+    const renewing = props.site.ssl_enabled;
+    const ok = await confirmAction({
+        title: renewing ? `Issue the certificate for “${props.site.domain}” again?` : `Turn on HTTPS for “${props.site.domain}”?`,
+        message: renewing
+            ? 'certbot keeps the current certificate if it is still valid, and rewrites the HTTPS config.'
+            : `certbot asks Let's Encrypt for a free certificate, then the site is served on https:// and http:// redirects to it.`,
+        details: renewing
+            ? null
+            : [
+                  `The domain must already point to ${props.server.ip_address} (an A record). Servio checks this first.`,
+                  `By continuing, you accept the Let's Encrypt Subscriber Agreement for this certificate.`,
+              ],
+        confirmLabel: renewing ? 'Issue again' : 'Turn on HTTPS',
+    });
+
+    if (ok) router.post(`/servers/${props.server.id}/sites/${props.site.id}/certificate`);
+};
+
 const destroy = async () => {
     const typed = await confirmAction({
         title: `Delete “${props.site.domain}”?`,
@@ -114,7 +134,7 @@ const destroy = async () => {
             </button>
             <a
                 v-if="site.status === 'active'"
-                :href="`http://${site.domain}`"
+                :href="site.url"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="rounded-md border border-zinc-700 px-4 py-2 text-sm whitespace-nowrap hover:bg-zinc-800"
@@ -134,7 +154,12 @@ const destroy = async () => {
     <!-- What's happening now -->
     <div v-if="site.is_busy" class="mt-6 rounded-md border border-amber-800 bg-amber-950/30 p-4 text-sm text-amber-200">
         {{
-            { creating: 'Setting up the site on the server…', deleting: 'Deleting the site from the server…', deploying: 'Deploying…' }[
+            {
+                creating: 'Setting up the site on the server…',
+                deleting: 'Deleting the site from the server…',
+                deploying: 'Deploying…',
+                securing: 'Getting an SSL certificate from Let’s Encrypt…',
+            }[
                 site.status
             ]
         }}
@@ -147,9 +172,38 @@ const destroy = async () => {
         <button class="underline" @click="reinstall">run the setup again</button>.
     </div>
     <div v-else-if="site.status === 'active'" class="mt-6 rounded-md border border-zinc-800 bg-zinc-900/50 p-4 text-sm text-zinc-300">
-        nginx serves this site. To reach it, point the domain's DNS (an <strong>A record</strong> for
-        <code class="font-mono">{{ site.domain }}</code>) at <code class="font-mono">{{ server.ip_address }}</code>.
-        HTTPS comes in a later step.
+        nginx serves this site<template v-if="site.ssl_enabled"> over HTTPS</template>. To reach it, point the domain's DNS (an
+        <strong>A record</strong> for <code class="font-mono">{{ site.domain }}</code>) at
+        <code class="font-mono">{{ server.ip_address }}</code>.
+    </div>
+
+    <!-- HTTPS (step 4, part D) -->
+    <div class="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-zinc-800 p-5 text-sm">
+        <div class="min-w-0 flex-1">
+            <p class="font-medium">
+                HTTPS
+                <span v-if="site.ssl_enabled" class="ml-2 rounded-full bg-green-500/15 px-2 py-0.5 text-xs font-medium text-green-400">On</span>
+                <span v-else class="ml-2 rounded-full bg-zinc-800 px-2 py-0.5 text-xs font-medium text-zinc-300">Off</span>
+            </p>
+            <p v-if="site.ssl_enabled" class="mt-1 text-zinc-400">
+                A free Let's Encrypt certificate<template v-if="site.certificate_expires_at">, valid until {{ site.certificate_expires_at }}</template>.
+                certbot on the server renews it automatically about 30 days before it expires (this date is from when Servio last issued it).
+            </p>
+            <p v-else-if="site.can_have_certificate" class="mt-1 text-zinc-400">
+                Get a free certificate from Let's Encrypt. Point the domain at this server first: Servio checks it before asking.
+            </p>
+            <p v-else class="mt-1 text-zinc-400">
+                <code class="font-mono">{{ site.domain }}</code> is a test or local name: Let's Encrypt only issues certificates for public domains.
+            </p>
+        </div>
+        <button
+            v-if="site.can_have_certificate"
+            :disabled="site.status !== 'active'"
+            class="shrink-0 rounded-md border border-zinc-700 px-3 py-1.5 text-xs whitespace-nowrap hover:bg-zinc-800 disabled:opacity-50"
+            @click="issueCertificate"
+        >
+            {{ site.status === 'securing' ? 'Issuing…' : site.ssl_enabled ? 'Issue again' : 'Turn on HTTPS' }}
+        </button>
     </div>
 
     <dl class="mt-8 grid gap-x-8 gap-y-4 rounded-xl border border-zinc-800 p-6 sm:grid-cols-2">

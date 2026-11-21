@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\Site;
+use App\Recipes\IssueCertificate;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -26,6 +27,10 @@ class SiteResource extends JsonResource
             'repository' => $this->repository,
             'branch' => $this->branch,
             'deploy_key' => $this->deploy_key, // public half only: safe to show
+            'ssl_enabled' => $this->ssl_enabled,
+            'url' => ($this->ssl_enabled ? 'https://' : 'http://').$this->domain,
+            'can_have_certificate' => IssueCertificate::isPublicDomain($this->domain),
+            'certificate_expires_at' => $this->certificate_expires_at?->toFormattedDayDateString(),
             'task' => $this->whenLoaded('task', fn () => $this->task ? [
                 'id' => $this->task->id,
                 'name' => $this->task->name,
