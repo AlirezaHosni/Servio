@@ -41,6 +41,7 @@ class Site extends Model
             'status' => SiteStatus::class,
             'ssl_enabled' => 'boolean',
             'certificate_expires_at' => 'immutable_datetime',
+            'versions_checked_at' => 'immutable_datetime',
         ];
     }
 

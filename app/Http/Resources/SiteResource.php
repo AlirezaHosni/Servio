@@ -31,6 +31,13 @@ class SiteResource extends JsonResource
             'url' => ($this->ssl_enabled ? 'https://' : 'http://').$this->domain,
             'can_have_certificate' => IssueCertificate::isPublicDomain($this->domain),
             'certificate_expires_at' => $this->certificate_expires_at?->toFormattedDayDateString(),
+            // Extra 1: read from the server on demand (SiteVersions), validated before storing.
+            'versions' => [
+                'laravel' => $this->laravel_version,
+                'php_constraint' => $this->php_constraint,
+                'php' => $this->php_runtime_version,
+                'checked_at' => $this->versions_checked_at?->diffForHumans(),
+            ],
             'task' => $this->whenLoaded('task', fn () => $this->task ? [
                 'id' => $this->task->id,
                 'name' => $this->task->name,

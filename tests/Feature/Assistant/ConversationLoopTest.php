@@ -91,7 +91,7 @@ class ConversationLoopTest extends TestCase
         $this->assertSame('Hi there', $conversation->title);
         $this->assertCount(2, $conversation->messages);
         $this->assertSame(AssistantPrompt::SYSTEM, $this->claude->requests[0]->system);
-        $this->assertSame(['list_servers', 'get_task_output', 'run_command'], array_column($this->claude->requests[0]->tools, 'name'));
+        $this->assertSame(['list_servers', 'get_task_output', 'run_command', 'list_sites', 'get_site_versions', 'provision_server', 'create_site', 'deploy_site', 'issue_certificate', 'delete_site'], array_column($this->claude->requests[0]->tools, 'name'));
         $this->assertSame(120, $conversation->input_tokens + $conversation->output_tokens);
     }
 

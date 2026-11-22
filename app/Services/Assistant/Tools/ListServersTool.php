@@ -14,6 +14,11 @@ final class ListServersTool implements RunsImmediately
         return 'list_servers';
     }
 
+    public function risk(): ToolRisk
+    {
+        return ToolRisk::Read;
+    }
+
     public function definition(): array
     {
         return [

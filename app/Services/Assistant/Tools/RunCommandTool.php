@@ -27,6 +27,16 @@ final class RunCommandTool implements RunsAsTask
         return 'run_command';
     }
 
+    /**
+     * "change", though a script CAN destroy things: we can't tell from bash what it does, so
+     * the approver reads the whole script. The specific tools (delete_site…) are the ones that
+     * can say "destructive" with certainty.
+     */
+    public function risk(): ToolRisk
+    {
+        return ToolRisk::Change;
+    }
+
     public function definition(): array
     {
         return [

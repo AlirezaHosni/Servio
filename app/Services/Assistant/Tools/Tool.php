@@ -19,6 +19,13 @@ interface Tool
     public function name(): string;
 
     /**
+     * read (runs automatically), change (approve) or destructive (approve + typed text).
+     * Must agree with the interface: read ⇔ RunsImmediately, destructive ⇒ RequiresTypedConfirmation
+     * (a test checks every registered tool).
+     */
+    public function risk(): ToolRisk;
+
+    /**
      * The definition sent to the API: name, description, input_schema (JSON Schema).
      * The description is what Claude reads to decide when and how to use the tool.
      *

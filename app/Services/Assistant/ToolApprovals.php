@@ -10,6 +10,8 @@ use App\Models\ConversationMessage;
 use App\Models\Task;
 use App\Models\ToolCall;
 use App\Models\User;
+use App\Services\Actions\ActionRefused;
+use App\Services\Assistant\Tools\RequiresTypedConfirmation;
 use App\Services\Assistant\Tools\RunsAsTask;
 use App\Services\Tasks\TaskRunner;
 use Throwable;
@@ -29,9 +31,24 @@ class ToolApprovals
         private readonly ConversationLoop $loop,
     ) {}
 
-    /** @return bool false when it was already decided (by someone else, or a double click) */
-    public function approve(ToolCall $call, User $approver): bool
+    /**
+     * @param  string|null  $confirmation  what the approver typed, for destructive tools
+     * @return bool false when it was already decided (by someone else, or a double click)
+     *
+     * @throws ConfirmationMismatchException a destructive tool, and the text doesn't match
+     */
+    public function approve(ToolCall $call, User $approver, ?string $confirmation = null): bool
     {
+        // Checked HERE, not only in the browser: a crafted request can't skip the typing.
+        $tool = $this->tools->find($call->name);
+        if ($tool instanceof RequiresTypedConfirmation) {
+            $expected = $tool->confirmationText($call->input, $call->conversation->user);
+
+            if ($expected === null || $confirmation !== $expected) {
+                throw new ConfirmationMismatchException;
+            }
+        }
+
         if (! $this->transition($call, from: ToolCallStatus::PendingApproval, to: [
             'status' => ToolCallStatus::Approved->value,
             'decided_by' => $approver->id,
@@ -41,7 +58,6 @@ class ToolApprovals
         }
 
         $call->refresh();
-        $tool = $this->tools->find($call->name);
 
         try {
             if (! $tool instanceof RunsAsTask) {
@@ -50,7 +66,10 @@ class ToolApprovals
 
             $task = $tool->createTask($call, $approver);
         } catch (Throwable $e) {
-            report($e);
+            // ActionRefused is an expected answer ("a task is already running"), not a bug.
+            if (! $e instanceof ActionRefused) {
+                report($e);
+            }
             $call->forceFill(['status' => ToolCallStatus::Failed, 'result' => 'Could not start: '.$e->getMessage(), 'is_error' => true])->save();
             $this->resumeIfReady($call->message);
 

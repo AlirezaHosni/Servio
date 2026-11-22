@@ -17,6 +17,11 @@ final class GetTaskOutputTool implements RunsImmediately
         return 'get_task_output';
     }
 
+    public function risk(): ToolRisk
+    {
+        return ToolRisk::Read;
+    }
+
     public function definition(): array
     {
         return [

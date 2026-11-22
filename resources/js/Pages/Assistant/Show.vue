@@ -70,8 +70,18 @@ const decide = (call, action, data = {}) => {
     });
 };
 
-const approve = (call) => decide(call, 'approve');
+// Destructive tools (delete_site): the approver types the domain first. Checked on the server too.
+const typed = ref({}); // call id → what was typed
+const confirmed = (call) => !call.confirm_text || typed.value[call.id] === call.confirm_text;
+
+const approve = (call) => decide(call, 'approve', call.confirm_text ? { confirm_text: typed.value[call.id] ?? '' } : {});
 const reject = (call) => decide(call, 'reject', { note: note.value });
+
+// How much a tool can change (decided in Servio's code per tool, never by Claude).
+const riskLabels = {
+    change: { text: 'Changes the server', class: 'bg-amber-500/15 text-amber-300' },
+    destructive: { text: 'Destructive', class: 'bg-red-500/15 text-red-400' },
+};
 
 const destroy = async () => {
     const ok = await confirmAction({
@@ -123,6 +133,13 @@ const formatNumber = (n) => new Intl.NumberFormat().format(n);
                 <div class="flex flex-wrap items-center gap-3 px-4 py-3">
                     <span class="text-zinc-500">{{ item.script !== null ? '›_' : '⚙' }}</span>
                     <span class="min-w-0 flex-1 font-medium">{{ item.summary }}</span>
+                    <span
+                        v-if="item.needs_decision && riskLabels[item.risk]"
+                        class="rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap"
+                        :class="riskLabels[item.risk].class"
+                    >
+                        {{ riskLabels[item.risk].text }}
+                    </span>
                     <StatusBadge :status="item.status" />
                 </div>
 
@@ -163,9 +180,24 @@ const formatNumber = (n) => new Intl.NumberFormat().format(n);
                         </div>
                     </template>
                     <div v-else class="flex flex-wrap items-center gap-2">
+                        <div v-if="item.confirm_text" class="w-full">
+                            <label :for="`confirm-${item.id}`" class="mb-1 block text-xs text-red-300">
+                                This can't be undone. Type <code class="font-mono text-red-200">{{ item.confirm_text }}</code> to approve.
+                            </label>
+                            <input
+                                :id="`confirm-${item.id}`"
+                                v-model="typed[item.id]"
+                                type="text"
+                                spellcheck="false"
+                                autocomplete="off"
+                                autocapitalize="off"
+                                class="w-full rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm outline-none focus:border-red-500"
+                            />
+                        </div>
                         <button
-                            :disabled="deciding === item.id"
-                            class="shrink-0 rounded-md bg-green-600 px-4 py-2 text-sm font-medium whitespace-nowrap text-white hover:bg-green-500 disabled:opacity-50"
+                            :disabled="deciding === item.id || !confirmed(item)"
+                            class="shrink-0 rounded-md px-4 py-2 text-sm font-medium whitespace-nowrap text-white disabled:opacity-50"
+                            :class="item.risk === 'destructive' ? 'bg-red-600 hover:bg-red-500' : 'bg-green-600 hover:bg-green-500'"
                             @click="approve(item)"
                         >
                             Approve and run
@@ -177,7 +209,8 @@ const formatNumber = (n) => new Intl.NumberFormat().format(n);
                         >
                             Reject…
                         </button>
-                        <span class="text-xs text-zinc-500">Read the script before approving: it runs exactly as shown.</span>
+                        <span v-if="item.script !== null" class="text-xs text-zinc-500">Read the script before approving: it runs exactly as shown.</span>
+                        <span v-else class="text-xs text-zinc-500">Runs the same steps as Servio's button for this.</span>
                     </div>
                 </div>
 

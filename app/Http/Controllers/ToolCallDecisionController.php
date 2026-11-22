@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\RejectToolCallRequest;
 use App\Models\Conversation;
 use App\Models\ToolCall;
+use App\Services\Assistant\ConfirmationMismatchException;
 use App\Services\Assistant\ToolApprovals;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -30,7 +31,15 @@ class ToolCallDecisionController extends Controller
     {
         Gate::authorize('update', $conversation);
 
-        if (! $this->approvals->approve($toolCall, $request->user())) {
+        try {
+            $approved = $this->approvals->approve($toolCall, $request->user(), $request->string('confirm_text')->toString() ?: null);
+        } catch (ConfirmationMismatchException) {
+            Inertia::flash('error', 'Type the domain exactly to approve this. Nothing was run.');
+
+            return back();
+        }
+
+        if (! $approved) {
             Inertia::flash('error', 'This command was already approved or rejected.');
         }
 

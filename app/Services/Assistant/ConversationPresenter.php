@@ -5,6 +5,7 @@ namespace App\Services\Assistant;
 use App\Enums\ToolCallStatus;
 use App\Models\Conversation;
 use App\Models\ToolCall;
+use App\Services\Assistant\Tools\RequiresTypedConfirmation;
 
 /**
  * Turns the stored API history into what a PERSON should see.
@@ -84,6 +85,11 @@ class ConversationPresenter
             'summary' => $tool?->summary($input, $user) ?? $call->name,
             'status' => $call->status->value,
             'needs_decision' => $call->status === ToolCallStatus::PendingApproval,
+            'risk' => $tool?->risk()->value,
+            // Destructive tools: what the approver must type before Approve works (the domain).
+            'confirm_text' => $tool instanceof RequiresTypedConfirmation && $call->status === ToolCallStatus::PendingApproval
+                ? $tool->confirmationText($input, $user)
+                : null,
             'is_active' => in_array($call->status, [ToolCallStatus::Approved, ToolCallStatus::Running], true),
             // run_command: the script and reason are what the approver must read
             'script' => is_string($input['script'] ?? null) ? $input['script'] : null,

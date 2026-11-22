@@ -77,6 +77,15 @@ const reinstall = async () => {
     if (ok) router.post(`/servers/${props.server.id}/sites/${props.site.id}/install`);
 };
 
+// --- Versions (Extra 1): read composer.lock / composer.json / PHP on the server --------------
+const checkingVersions = ref(false);
+const checkVersions = () =>
+    router.post(`/servers/${props.server.id}/sites/${props.site.id}/versions`, {}, {
+        preserveScroll: true,
+        onStart: () => (checkingVersions.value = true),
+        onFinish: () => (checkingVersions.value = false),
+    });
+
 // --- HTTPS (part D) ------------------------------------------------------------------------
 const issueCertificate = async () => {
     const renewing = props.site.ssl_enabled;
@@ -217,7 +226,24 @@ const destroy = async () => {
         </div>
         <div>
             <dt class="text-xs tracking-wide text-zinc-500 uppercase">PHP</dt>
-            <dd class="mt-1">{{ site.php_version }}</dd>
+            <dd class="mt-1">
+                {{ site.versions.php ?? site.php_version }}
+                <span v-if="site.versions.php_constraint" class="text-zinc-500">· the app requires {{ site.versions.php_constraint }}</span>
+            </dd>
+        </div>
+        <div>
+            <dt class="text-xs tracking-wide text-zinc-500 uppercase">Laravel</dt>
+            <dd class="mt-1 flex flex-wrap items-center gap-x-3">
+                <span>{{ site.versions.laravel ?? '—' }}</span>
+                <span v-if="site.versions.checked_at" class="text-xs text-zinc-500">checked {{ site.versions.checked_at }}</span>
+                <button
+                    :disabled="checkingVersions || site.status === 'creating' || site.status === 'deleting'"
+                    class="text-xs text-zinc-400 underline hover:text-white disabled:opacity-50"
+                    @click="checkVersions"
+                >
+                    {{ checkingVersions ? 'Checking…' : site.versions.checked_at ? 'Check again' : 'Check versions' }}
+                </button>
+            </dd>
         </div>
         <div>
             <dt class="text-xs tracking-wide text-zinc-500 uppercase">Last task</dt>
